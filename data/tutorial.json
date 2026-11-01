@@ -1,68 +1,90 @@
 {
-  "_comment": "新手引导目标链：按顺序完成，check 由 Game._goal_value() 求值。改文案/顺序只需改这张表。",
+  "_comment": "顺序教学：经营→相性→搬迁→医疗→委托→威胁→相性升级→扩张。旧存档仅保留仍有效的目标 ID。",
   "steps": [
     {
       "id": "build1",
-      "text": "建造第一栋建筑",
-      "hint": "切到「建造」页选一栋，再到街上点格子放下",
-      "check": "buildings",
-      "n": 1
+      "text": "建一间霓虹面馆",
+      "hint": "点击下方按钮选择面馆，再到街上放下。基础食物服务是街区的第一笔生意。",
+      "check": "food_buildings",
+      "n": 1,
+      "tab": "build",
+      "facility": "neon_noodle",
+      "action": "选择霓虹面馆"
     },
     {
       "id": "earn",
-      "text": "让第一笔生意开张",
-      "hint": "居民会自己进店消费，等一会儿就有收入",
+      "text": "迎接第一位顾客",
+      "hint": "保持 1 倍速，居民会走到店边消费；绿色收入出现后进入下一步。",
       "check": "visits",
-      "n": 1
-    },
-    {
-      "id": "build3",
-      "text": "建成 3 栋建筑",
-      "hint": "面馆旁边放酒吧，能凑出相性加成",
-      "check": "buildings",
-      "n": 3
+      "n": 1,
+      "tab": "build",
+      "action": "查看建造页"
     },
     {
       "id": "combo",
-      "text": "凑出第一组相性",
-      "hint": "面馆与酒吧沿上下左右贴边连接即可激活「街头夜宵」，只碰角不算",
-      "check": "combos",
-      "n": 1
+      "text": "激活「街头夜宵」",
+      "hint": "把酒吧沿面馆的上下左右贴边放下。落地前查看金色成员轮廓和收入预览，只碰角不算。",
+      "check": "street_supper",
+      "n": 1,
+      "tab": "build",
+      "facility": "neon_bar",
+      "action": "选择霓虹酒吧"
+    },
+    {
+      "id": "move1",
+      "text": "尝试免费搬迁一栋建筑",
+      "hint": "选择建筑点「免费搬迁」，或用下方按钮开始。原位置保留到确认；预览会提示相性失效，Esc 可取消。",
+      "check": "moves",
+      "n": 1,
+      "tab": "build",
+      "action": "搬迁现有酒吧"
+    },
+    {
+      "id": "clinic",
+      "text": "补上街区的医疗服务",
+      "hint": "建一间地下诊所满足健康需求。布局调整后也别忘记让面馆与酒吧贴边。",
+      "check": "health_buildings",
+      "n": 1,
+      "tab": "build",
+      "facility": "underground_clinic",
+      "action": "选择地下诊所"
     },
     {
       "id": "gig1",
-      "text": "完成第一条委托",
-      "hint": "委托页选一条，点「派人」出发",
+      "text": "成功完成第一条委托",
+      "hint": "选择委托并组队，相关战力至少达到需求值；成功后升到二星。外出居民暂时不能在街区消费。",
       "check": "gigs",
-      "n": 1
-    },
-    {
-      "id": "sat",
-      "text": "把平均满意度拉回 60",
-      "hint": "补上吃的、玩的、医疗；满意度低于 35 连续 3 天会有人搬走",
-      "check": "satisfaction",
-      "n": 60
+      "n": 1,
+      "tab": "gig",
+      "action": "打开委托页"
     },
     {
       "id": "boss1",
-      "text": "打赢第一只赛博精神病",
-      "hint": "威胁页里挑战力够的人出战",
+      "text": "应对首次赛博精神病",
+      "hint": "首次威胁会在成功委托后的傍晚出现，并自动暂停。查看威胁页，根据对应战力组队讨伐。",
       "check": "bosses",
-      "n": 1
+      "n": 1,
+      "tab": "threat",
+      "action": "查看威胁与组队"
     },
     {
-      "id": "star2",
-      "text": "升到 2 星",
-      "hint": "成功完成 1 次委托即可升到 2 星，部分成功不计入",
-      "check": "star",
-      "n": 2
+      "id": "night_market",
+      "text": "把相性升级为「义体夜市」",
+      "hint": "二星解锁二手义体摊，把它连到面馆与酒吧旁。三栋连通收入取最高 ×1.50，不与 ×1.30 连乘。",
+      "check": "night_market",
+      "n": 1,
+      "tab": "build",
+      "facility": "used_cyber_stall",
+      "action": "选择二手义体摊"
     },
     {
       "id": "expand1",
       "text": "征地扩张一次",
-      "hint": "升星后土地上限提高，去「扩张」页花钱征地，再把废墟清掉就能盖楼",
+      "hint": "二星后可以征地。先查看征地费用和新增废墟的清理费用，预算充足再扩张。",
       "check": "expansions",
-      "n": 1
+      "n": 1,
+      "tab": "expand",
+      "action": "查看扩张费用"
     }
   ]
 }

@@ -43,6 +43,10 @@ var _cycle_items: Array = []
 var _cycle_rid := -1
 
 var _tab := "build"
+var _placement_card: PanelContainer
+var _placement_title: Label
+var _placement_body: Label
+var _goal_action: Button
 var picking_uid := -1
 var picked: Array = []
 var boss_picked: Array = []
@@ -85,6 +89,7 @@ func _ready() -> void:
 	_build_headline()
 	_build_hint()
 	_build_goal_card()
+	_build_placement_card()
 	_build_pause_menu()
 	_build_confirm()
 	_build_intro_warning()
@@ -123,6 +128,7 @@ func _process(delta: float) -> void:
 		_pages[_tab].refresh()
 	_pages["inspect"].refresh()
 	_tick_goal_card()
+	_tick_placement_card()
 	_tick_hint(delta)
 	_tick_notices(delta)
 	_tick_headline(delta)
@@ -143,10 +149,9 @@ func portrait(job_id: String) -> Texture2D:
 func on_build(fid: String) -> void:
 	if view == null:
 		return
-	view.demolish = false
-	if view.build_mode == fid:
-		view.build_mode = ""
-	else:
+	var was_selected: bool = view.build_mode == fid and view.moving_bid < 0
+	view.cancel_placement()
+	if not was_selected:
 		view.build_mode = fid
 		view.selected_bid = -1
 		view.selected_rid = -1
@@ -155,7 +160,7 @@ func on_build(fid: String) -> void:
 func on_rotate() -> void:
 	if view == null:
 		return
-	if view.build_mode == "":
+	if view.placement_fid() == "":
 		EventBus.notice.emit("先选一栋建筑")
 		return
 	view.rotate_build()
@@ -163,8 +168,9 @@ func on_rotate() -> void:
 func on_demolish_mode() -> void:
 	if view == null:
 		return
-	view.build_mode = ""
-	view.demolish = not view.demolish
+	var was_selected: bool = view.demolish
+	view.cancel_placement()
+	view.demolish = not was_selected
 	if view.demolish:
 		EventBus.notice.emit("拆除：点一栋房子，返还一半造价")
 
@@ -227,6 +233,14 @@ func on_repair() -> void:
 		return
 	if not Game.repair(int(view.selected_bid)):
 		EventBus.notice.emit("修复要 €%d" % Game.REPAIR_COST)
+
+func on_move() -> void:
+	if view == null or Game.index_of_bid(int(view.selected_bid)) < 0:
+		return
+	var bid := int(view.selected_bid)
+	_close_drawer()
+	view.begin_move(bid)
+	EventBus.notice.emit("免费搬迁：左键确认新位置 · R 旋转 · Esc 取消，原建筑保留到确认")
 
 func on_inspect_demolish() -> void:
 	if view == null:
@@ -452,11 +466,11 @@ var _goal_bar: ProgressBar
 func _build_goal_card() -> void:
 	_goal_card = PanelContainer.new()
 	_goal_card.anchor_left = 0.0
+	_goal_card.anchor_right = 1.0
 	_goal_card.anchor_top = 0.0
 	_goal_card.offset_left = 590.0
 	_goal_card.offset_top = 56.0
-	_goal_card.offset_right = 1000.0
-	_goal_card.custom_minimum_size = Vector2(410, 0)
+	_goal_card.offset_right = -304.0
 	_goal_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_goal_card.add_theme_stylebox_override("panel", UIStyle.card_box(UIStyle.GOLD, false))
 	add_child(_goal_card)
@@ -473,6 +487,80 @@ func _build_goal_card() -> void:
 	_goal_bar = UIStyle.meter(float(maxi(1, ConfigDB.tutorial_steps.size())), UIStyle.GOLD)
 	_goal_bar.custom_minimum_size = Vector2(0, 6)
 	col.add_child(_goal_bar)
+	_goal_action = UIStyle.make_button("查看目标", UIStyle.GOLD, Vector2(0, 28))
+	_goal_action.pressed.connect(_focus_goal)
+	col.add_child(_goal_action)
+
+func _focus_goal() -> void:
+	var goal: Dictionary = Game.current_goal()
+	if goal.is_empty():
+		return
+	if String(goal["id"]) == "move1":
+		for b in Game.buildings:
+			if String(b["fid"]) == "neon_bar":
+				view.selected_bid = int(b["bid"])
+				on_move()
+				return
+	_open_tab(String(goal.get("tab", "build")))
+	var fid := String(goal.get("facility", ""))
+	if fid != "" and view.build_mode != fid:
+		on_build(fid)
+
+func _build_placement_card() -> void:
+	_placement_card = PanelContainer.new()
+	_placement_card.anchor_top = 1.0
+	_placement_card.anchor_bottom = 1.0
+	_placement_card.anchor_right = 1.0
+	_placement_card.offset_left = 584.0
+	_placement_card.offset_right = -16.0
+	_placement_card.offset_top = -210.0
+	_placement_card.offset_bottom = -42.0
+	_placement_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_placement_card.add_theme_stylebox_override("panel", UIStyle.panel_box(UIStyle.GOLD))
+	_placement_card.visible = false
+	add_child(_placement_card)
+	var col := UIStyle.vbox(5)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_placement_card.add_child(col)
+	_placement_title = UIStyle.label(15, UIStyle.GOLD)
+	_placement_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_placement_title)
+	_placement_body = UIStyle.label(12, UIStyle.INK)
+	_placement_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_placement_body)
+
+func _tick_placement_card() -> void:
+	var active: bool = view != null and not Game.at_menu and view.placement_fid() != "" and not Game.has_modal_pause()
+	_placement_card.visible = active
+	_notice_box.visible = not active
+	if not active:
+		return
+	var preview: Dictionary = view.placement_preview
+	var moving: bool = view.moving_bid >= 0
+	var facility: Dictionary = ConfigDB.get_facility(view.placement_fid())
+	_placement_title.text = ("免费搬迁 · " if moving else "放置预览 · ") + String(facility.get("name", ""))
+	if preview.is_empty():
+		_placement_body.text = "把鼠标移到街区查看位置 · 左键确认 · R 旋转 · Esc 取消"
+		return
+	if not bool(preview["valid"]):
+		_placement_body.text = String(preview["reason"]) + ("\n红色位置不可放置，原建筑保持不变 · Esc 取消" if moving else "\n换个绿色位置，确认后才扣费 · Esc 取消")
+		return
+	var lines := PackedStringArray()
+	if moving:
+		lines.append("预计单次消费 €%d → €%d · 保留等级与记录" % [preview["before_income"], preview["income"]])
+	else:
+		lines.append("造价 €%d · 预计单次消费 €%d" % [Game.facility_cost(facility), preview["income"]])
+	for combo in preview["combos"]:
+		if float(combo["mult"]) > 1.0:
+			lines.append("✓ %s · %d 栋连通 · 收入 ×%.2f" % [combo["name"], combo["count"], combo["mult"]])
+		else:
+			lines.append("✓ %s · %s" % [combo["name"], combo["desc"]])
+	if not preview["lost"].is_empty():
+		lines.append("⚠ 原布局将失效：" + "、".join(PackedStringArray(preview["lost"])))
+	if preview["combos"].is_empty() and not preview["hints"].is_empty():
+		lines.append(String(preview["hints"][0]))
+	lines.append("金色轮廓为相性成员 · 同一建筑取最高倍率 · 左键确认 / Esc 取消")
+	_placement_body.text = "\n".join(lines)
 
 func _tick_goal_card() -> void:
 	if _goal_card == null:
@@ -486,11 +574,14 @@ func _tick_goal_card() -> void:
 	_goal_bar.max_value = float(maxi(1, prog.y))
 	_goal_bar.value = float(prog.x)
 	if goal.is_empty():
+		_goal_action.visible = false
 		_goal_title.text = "✓ 新手引导完成 %d/%d" % [prog.x, prog.y]
 		_goal_text.text = "自由发展吧：升星、扩张、凑更多相性"
 		_goal_hint.text = "按空格暂停 · Esc 取消当前操作"
 		return
 	_goal_title.text = "当前目标 %d/%d" % [prog.x + 1, prog.y]
+	_goal_action.visible = true
+	_goal_action.text = String(goal.get("action", "查看目标"))
 	_goal_text.text = String(goal.get("text", ""))
 	_goal_hint.text = String(goal.get("hint", ""))
 
@@ -510,31 +601,26 @@ func _build_hint() -> void:
 func _cancel_build_modes() -> void:
 	if view == null:
 		return
-	if view.build_mode == "" and not view.demolish and not view.road_mode and not view.clear_mode:
+	if view.build_mode == "" and view.moving_bid < 0 and not view.demolish and not view.road_mode and not view.clear_mode:
 		return
-	view.build_mode = ""
-	view.demolish = false
-	view.road_mode = false
-	view.clear_mode = false
+	view.cancel_placement()
 	EventBus.notice.emit("已取消建造")
 
 func on_road_mode() -> void:
 	if view == null:
 		return
-	view.build_mode = ""
-	view.demolish = false
-	view.clear_mode = false
-	view.road_mode = not view.road_mode
+	var was_selected: bool = view.road_mode
+	view.cancel_placement()
+	view.road_mode = not was_selected
 	if view.road_mode:
 		EventBus.notice.emit("铺路：点可走的格子，€%d/格" % Game.ROAD_COST)
 
 func on_clear_mode() -> void:
 	if view == null:
 		return
-	view.build_mode = ""
-	view.demolish = false
-	view.road_mode = false
-	view.clear_mode = not view.clear_mode
+	var was_selected: bool = view.clear_mode
+	view.cancel_placement()
+	view.clear_mode = not was_selected
 	if view.clear_mode:
 		EventBus.notice.emit("清废墟：点暗红色的格子，€%d/格" % Game.RUIN_CLEAR_COST)
 

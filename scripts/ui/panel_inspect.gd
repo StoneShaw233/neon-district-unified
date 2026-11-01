@@ -39,6 +39,7 @@ var _btn_fix: Button
 var _btn_del: Button
 var _btn_hunt: Button
 var _btn_job: Button
+var _btn_move: Button
 var _picker_open := false
 
 func _ready() -> void:
@@ -82,6 +83,9 @@ func _ready() -> void:
 	_btn_del.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_del.pressed.connect(func() -> void: host.on_inspect_demolish())
 	row.add_child(_btn_del)
+	_btn_move = UIStyle.make_button("免费搬迁 · 保留等级", UIStyle.GOLD, Vector2(0, 32))
+	_btn_move.pressed.connect(func() -> void: host.on_move())
+	root.add_child(_btn_move)
 	_btn_hunt = UIStyle.make_button("派去讨伐", UIStyle.DANGER, Vector2(0, 32))
 	_btn_hunt.pressed.connect(func() -> void: host.on_hunt())
 	root.add_child(_btn_hunt)
@@ -91,6 +95,9 @@ func _ready() -> void:
 
 func refresh() -> void:
 	if host.view == null:
+		visible = false
+		return
+	if host.view.moving_bid >= 0:
 		visible = false
 		return
 	var bid := int(host.view.selected_bid)
@@ -120,12 +127,14 @@ func _show_building(bid: int) -> void:
 	var b: Dictionary = Game.buildings[idx]
 	var tier: Dictionary = Game.region_tier_for(idx)
 	var combo := Game.combo_mult_for(idx)
+	var details := Game.income_breakdown(idx)
 	var sig := "b|%d|%d|%d|%d|%d|%d|%d|%d" % [
 		bid, int(b["level"]), int(tier["count"]), int(combo * 100.0),
 		Game.estimate_income(idx), int(b["visits"]),
 		1 if bool(b.get("damaged", false)) else 0,
 		Game.hours_left(int(b.get("disabled_until", 0)) - Game.tick),
 	]
+	sig += str(details)
 	if sig != _sig:
 		_sig = sig
 		var neon: Color = ConfigDB.theme_color(String(b["theme"]))
@@ -159,10 +168,37 @@ func _show_building(bid: int) -> void:
 		desc.text = String(ConfigDB.get_facility(String(b["fid"])).get("desc", ""))
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_body.add_child(desc)
+		var heading := UIStyle.label(13, UIStyle.GOLD)
+		heading.text = "消费收入拆解"
+		_body.add_child(heading)
+		var base := UIStyle.label(12, UIStyle.INK)
+		base.text = "基础收入 €%d / 次" % int(details["base"])
+		_body.add_child(base)
+		for factor in details["factors"]:
+			var line := UIStyle.label(12, UIStyle.MUTED)
+			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			line.text = "%s  ×%.2f" % [factor["label"], factor["mult"]]
+			_body.add_child(line)
+		var total := UIStyle.label(13, UIStyle.MONEY)
+		total.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		total.text = "当前单次消费 €%d（倍率相乘后取整）" % details["amount"]
+		if bool(details["stopped"]):
+			total.text = "黑入停业中，当前消费收入 €0"
+		if bool(details["casino"]):
+			total.text += "\n赌场实收在基准的 0.3–3 倍之间随机"
+		if int(details["office_income"]) > 0:
+			total.text += "\n另有固定收入 €%d / 2 游戏小时（只乘等级与区域）" % details["office_income"]
+		_body.add_child(total)
+		if Game.upgrade_cost(bid) >= 0:
+			var next := UIStyle.label(12, UIStyle.INK)
+			next.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			next.text = "升到下一级：单次消费 €%d → €%d" % [details["amount"], Game.income_breakdown(idx, int(b["level"]) + 1)["amount"]]
+			_body.add_child(next)
 	var cost := Game.upgrade_cost(bid)
 	_btn_up.visible = true
 	_btn_fix.visible = bool(b.get("damaged", false))
 	_btn_del.visible = true
+	_btn_move.visible = true
 	_btn_hunt.visible = false
 	_btn_job.visible = false
 	if cost < 0:
@@ -384,6 +420,7 @@ func _show_resident(rid: int) -> void:
 	_btn_up.visible = false
 	_btn_fix.visible = false
 	_btn_del.visible = false
+	_btn_move.visible = false
 	var can: bool = (not Game.boss.is_empty()) and (not Game.boss_busy()) and int(r.state) != Resident.State.AWAY and (not r.injured(Game.tick))
 	_btn_hunt.visible = not Game.boss.is_empty()
 	_btn_hunt.disabled = not can

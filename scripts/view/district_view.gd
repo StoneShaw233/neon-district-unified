@@ -10,6 +10,9 @@ const DECO_H := 26.0
 var camera: Camera2D
 var build_mode: String = ""
 var build_rot: int = 0
+var moving_bid := -1
+var placement_preview: Dictionary = {}
+var _preview_key := ""
 var demolish := false
 var road_mode := false
 var clear_mode := false
@@ -30,6 +33,54 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_bank = preload("res://scripts/view/sprite_bank.gd").new()
 	EventBus.payout.connect(_on_payout)
+	EventBus.session_reset.connect(cancel_placement)
+
+func cancel_placement() -> void:
+	build_mode = ""
+	moving_bid = -1
+	demolish = false
+	road_mode = false
+	clear_mode = false
+	placement_preview.clear()
+	_preview_key = ""
+
+func begin_move(bid: int) -> void:
+	var index := Game.index_of_bid(bid)
+	if index < 0:
+		return
+	cancel_placement()
+	moving_bid = bid
+	build_rot = int(Game.buildings[index].get("rot", 0))
+	selected_bid = bid
+	selected_rid = -1
+
+func placement_fid() -> String:
+	if moving_bid >= 0:
+		var index := Game.index_of_bid(moving_bid)
+		return String(Game.buildings[index]["fid"]) if index >= 0 else ""
+	return build_mode
+
+func placement_cell() -> Vector2i:
+	var f: Dictionary = ConfigDB.get_facility(placement_fid())
+	if f.is_empty() or not Game.in_bounds(hover.x, hover.y):
+		return hover
+	var size := int(f["size"])
+	return Vector2i(clampi(hover.x, 0, Game.unlocked_w - size), clampi(hover.y, 0, Game.unlocked_h - size))
+
+func _update_placement_preview() -> void:
+	var fid := placement_fid()
+	if fid.is_empty():
+		placement_preview.clear()
+		_preview_key = ""
+		if moving_bid >= 0:
+			cancel_placement()
+		return
+	var cell := placement_cell()
+	var key := "%s:%s:%d:%d:%d:%d:%d" % [fid, cell, moving_bid, Game.layout_revision, Game.money, Game.star, Game.tick / 6]
+	if key == _preview_key:
+		return
+	_preview_key = key
+	placement_preview = Game.preview_placement(fid, cell.x, cell.y, moving_bid)
 
 func iso(c: Vector2) -> Vector2:
 	return Vector2((c.x - c.y) * TW * 0.5, (c.x + c.y) * TH * 0.5)
@@ -79,6 +130,7 @@ func _process(delta: float) -> void:
 		if float(_floaters[i]["life"]) <= 0.0:
 			_floaters.remove_at(i)
 	_update_hover()
+	_update_placement_preview()
 
 func _draw() -> void:
 	_draw_ground()
@@ -124,7 +176,7 @@ func _draw_ground() -> void:
 	for c in Game.roads.keys():
 		var rd: Vector2i = c
 		draw_colored_polygon(cell_diamond(rd), Color(0.22, 0.30, 0.52, 0.85))
-	if build_mode != "":
+	if placement_fid() != "":
 		for x in Game.unlocked_w + 1:
 			var major := x % 4 == 0
 			draw_line(corner(float(x), 0.0), corner(float(x), float(Game.unlocked_h)),
@@ -227,6 +279,9 @@ func _draw_building(idx: int) -> void:
 	if int(b["bid"]) == selected_bid:
 		var f := footprint(b)
 		draw_polyline(PackedVector2Array([f[0], f[1], f[2], f[3], f[0]]), Color(1, 1, 1, 0.9), 3.0, true)
+	if int(b["bid"]) in placement_preview.get("affected_bids", []):
+		var outline := footprint(b)
+		draw_polyline(outline + PackedVector2Array([outline[0]]), Color(1.0, 0.85, 0.35), 4.0, true)
 
 	if tex == null:
 		var label_c := sprite_top
@@ -348,22 +403,23 @@ func _draw_hover() -> void:
 			draw_polyline(cell_diamond(hover) + PackedVector2Array([cell_diamond(hover)[0]]), col, 2.5, true)
 			draw_colored_polygon(cell_diamond(hover), Color(col.r, col.g, col.b, 0.25))
 		return
-	if build_mode == "" or hover.x < 0 or hover.y < 0:
+	var fid := placement_fid()
+	if fid == "" or hover.x < 0 or hover.y < 0:
 		return
 	if hover.x >= Game.unlocked_w or hover.y >= Game.unlocked_h:
 		return
-	var f: Dictionary = ConfigDB.get_facility(build_mode)
+	var f: Dictionary = ConfigDB.get_facility(fid)
 	if f.is_empty():
 		return
 	var s := int(f["size"])
 	var gx := clampi(hover.x, 0, Game.unlocked_w - s)
 	var gy := clampi(hover.y, 0, Game.unlocked_h - s)
-	var ok: bool = Game.can_build(build_mode, gx, gy)
+	var ok: bool = bool(placement_preview.get("valid", false))
 	var col := Color(0.35, 1.0, 0.6, 0.55) if ok else Color(1.0, 0.35, 0.4, 0.55)
 	var d := footprint({ "gx": gx, "gy": gy, "size": s })
 	draw_colored_polygon(d, Color(col.r, col.g, col.b, 0.22))
 	draw_polyline(PackedVector2Array([d[0], d[1], d[2], d[3], d[0]]), col, 2.5, true)
-	var ghost: Texture2D = _bank.building_tex(build_mode, build_rot)
+	var ghost: Texture2D = _bank.building_tex(fid, build_rot)
 	if ghost != null:
 		var cover := 0.62 if s == 1 else 1.05
 		var dest_w := float(s) * TW * cover
@@ -454,10 +510,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		match ke.keycode:
 			KEY_ESCAPE:
-				build_mode = ""
-				demolish = false
-				road_mode = false
-				clear_mode = false
+				cancel_placement()
 				selected_bid = -1
 				selected_rid = -1
 				EventBus.notice.emit("已取消")
@@ -470,7 +523,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_3:
 				Game.set_speed(3)
 			KEY_R:
-				if build_mode != "":
+				if placement_fid() != "":
 					rotate_build()
 
 func rotate_build() -> void:
@@ -479,6 +532,22 @@ func rotate_build() -> void:
 
 func _click() -> void:
 	var c := cell_at_world(get_global_mouse_position())
+	if moving_bid >= 0:
+		if not Game.in_bounds(c.x, c.y):
+			EventBus.notice.emit("超出已解锁地块")
+			return
+		var fid := placement_fid()
+		if fid == "":
+			cancel_placement()
+			return
+		var size := int(ConfigDB.get_facility(fid)["size"])
+		var target := Vector2i(clampi(c.x, 0, Game.unlocked_w - size), clampi(c.y, 0, Game.unlocked_h - size))
+		if Game.move_building(moving_bid, target.x, target.y, build_rot):
+			cancel_placement()
+			EventBus.notice.emit("搬迁完成 · 等级与经营记录已保留")
+		else:
+			EventBus.notice.emit(Game.placement_error(fid, target.x, target.y, moving_bid))
+		return
 	if road_mode:
 		if Game.build_road(c):
 			EventBus.notice.emit("铺了一段路 · €%d" % Game.ROAD_COST)
@@ -501,6 +570,9 @@ func _click() -> void:
 			EventBus.notice.emit("已拆除「%s」，返还一半造价" % dname)
 		return
 	if build_mode != "":
+		if not Game.in_bounds(c.x, c.y):
+			EventBus.notice.emit("超出已解锁地块")
+			return
 		var f: Dictionary = ConfigDB.get_facility(build_mode)
 		if f.is_empty():
 			return
@@ -510,12 +582,8 @@ func _click() -> void:
 		if Game.build(build_mode, gx, gy, build_rot):
 			EventBus.notice.emit("建成「%s」· 朝向 %d/4" % [String(f["name"]), build_rot + 1])
 			_check_region_banner(gx, gy)
-		elif Game.star < ConfigDB.star_requirement(build_mode):
-			EventBus.notice.emit("还没解锁")
-		elif Game.money < int(f["cost"]):
-			EventBus.notice.emit("资金不足，需要 €%d" % int(f["cost"]))
 		else:
-			EventBus.notice.emit("这里放不下")
+			EventBus.notice.emit(Game.placement_error(build_mode, gx, gy))
 		return
 	var bid := Game.bid_at(c)
 	if bid >= 0:

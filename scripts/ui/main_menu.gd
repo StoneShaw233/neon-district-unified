@@ -142,8 +142,7 @@ func _on_new() -> void:
 
 func _do_new() -> void:
 	if hud != null and hud.view != null:
-		hud.view.build_mode = ""
-		hud.view.demolish = false
+		hud.view.cancel_placement()
 		hud.view.selected_bid = -1
 		hud.view.selected_rid = -1
 	Game.new_game()
@@ -156,6 +155,7 @@ func _on_load() -> void:
 		_refresh()
 		return
 	if hud != null and hud.view != null:
+		hud.view.cancel_placement()
 		hud.view.selected_bid = -1
 		hud.view.selected_rid = -1
 		hud.view.build_mode = ""

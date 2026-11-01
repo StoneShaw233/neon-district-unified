@@ -278,6 +278,8 @@ var implants_installed: int = 0
 var _ach_done: Dictionary = {}
 ## 城市扩张系统（阶段 D）：星级定土地上限，玩家花钱征地 → 新格是废墟 → 清完才能盖楼。
 var expansions: int = 0
+var buildings_moved: int = 0
+var layout_revision := 0
 var _announced_pending := Vector2i.ZERO
 
 func _ready() -> void:
@@ -474,25 +476,80 @@ func facility_cost(f: Dictionary) -> int:
 	return cost
 
 func can_build(fid: String, gx: int, gy: int) -> bool:
+	return placement_error(fid, gx, gy).is_empty()
+
+## 搬迁不重复收费或重查解锁门槛；校验时只忽略自身占格。
+func placement_error(fid: String, gx: int, gy: int, moving_bid: int = -1) -> String:
 	var f: Dictionary = ConfigDB.get_facility(fid)
 	if f.is_empty():
-		return false
-	if star < building_star_req(fid):
-		return false
+		return "建筑不存在"
+	if moving_bid >= 0:
+		var index := index_of_bid(moving_bid)
+		if index < 0 or String(buildings[index]["fid"]) != fid:
+			return "原建筑已不存在"
+	elif star < building_star_req(fid):
+		return "尚未解锁这栋建筑"
 	# 传奇建筑：全图限 1 座，且对应主题要有大型区域（≥10 栋连通）。
-	if _is_legendary(fid):
+	if moving_bid < 0 and _is_legendary(fid):
 		if _has_fid(fid):
-			return false
+			return "同名传奇建筑只能建一座"
 		if not _theme_has_large_region(String(f["theme"])):
-			return false
+			return "需要同主题大型区域（10 栋连通）"
 	var s := int(f["size"])
 	if gx < 0 or gy < 0 or gx + s > unlocked_w or gy + s > unlocked_h:
-		return false
+		return "超出已解锁地块"
 	for y in range(gy, gy + s):
 		for x in range(gx, gx + s):
-			if occupancy.has(Vector2i(x, y)) or ruins.has(Vector2i(x, y)):
-				return false
-	return money >= facility_cost(f)
+			var cell := Vector2i(x, y)
+			if ruins.has(cell):
+				return "先清理目标位置的废墟"
+			if occupancy.has(cell) and int(occupancy[cell]) != moving_bid:
+				return "目标位置被其他建筑占用"
+	if moving_bid < 0 and money < facility_cost(f):
+		return "资金不足，需要 €%d" % facility_cost(f)
+	return ""
+
+func can_move_building(bid: int, gx: int, gy: int) -> bool:
+	var index := index_of_bid(bid)
+	return index >= 0 and placement_error(String(buildings[index]["fid"]), gx, gy, bid).is_empty()
+
+func move_building(bid: int, gx: int, gy: int, rot: int = -1) -> bool:
+	if not can_move_building(bid, gx, gy):
+		return false
+	var b: Dictionary = buildings[index_of_bid(bid)]
+	var shifted := int(b["gx"]) != gx or int(b["gy"]) != gy
+	var next_rot := int(b.get("rot", 0)) if rot < 0 else posmod(rot, 4)
+	if not shifted and next_rot == int(b.get("rot", 0)):
+		return true
+	b["gx"] = gx
+	b["gy"] = gy
+	b["rot"] = next_rot
+	for y in range(gy, gy + int(b["size"])):
+		for x in range(gx, gx + int(b["size"])):
+			roads.erase(Vector2i(x, y))
+	_rebuild_walk_grid()
+	# 避免居民在新建筑内部或继续朝旧入口行走、消费。
+	for resident in residents:
+		if resident.state == Resident.State.AWAY:
+			continue
+		var interrupted := int(resident.target_bid) == bid or not is_walkable(resident.cell)
+		for cell in resident.path:
+			if not is_walkable(cell):
+				interrupted = true
+		if interrupted:
+			resident.cell = nearest_walkable(resident.cell)
+			resident.pos = Vector2(resident.cell)
+			resident.path.clear()
+			resident.target_bid = -1
+			resident.timer = 0
+			resident.state = Resident.State.IDLE
+	if shifted:
+		buildings_moved += 1
+	_region_dirty = true
+	_scan_combos()
+	_check_tutorial()
+	EventBus.building_moved.emit(bid)
+	return true
 
 func build(fid: String, gx: int, gy: int, rot: int = 0) -> bool:
 	if not can_build(fid, gx, gy):
@@ -900,6 +957,7 @@ func upgrade(bid: int) -> bool:
 	var b: Dictionary = buildings[index_of_bid(bid)]
 	add_money(-cost)
 	b["level"] = int(b["level"]) + 1
+	layout_revision += 1
 	EventBus.notice.emit("「%s」升到 Lv%d" % [String(b["name"]), int(b["level"])])
 	return true
 
@@ -914,6 +972,7 @@ func repair(bid: int) -> bool:
 		return false
 	add_money(-REPAIR_COST)
 	b["damaged"] = false
+	layout_revision += 1
 	EventBus.notice.emit("修好了「%s」" % String(b["name"]))
 	return true
 
@@ -990,6 +1049,7 @@ func _axis_gap(a0: int, asz: int, b0: int, bsz: int) -> int:
 	return -1
 
 func _scan_combos() -> void:
+	layout_revision += 1
 	if _region_dirty:
 		_rebuild_regions()
 	_combo_of.clear()
@@ -1007,11 +1067,12 @@ func _scan_combos() -> void:
 ## 组合成员是否全部在场，且按足迹贴邻连通（BFS）。
 ## 同名建筑可能有多栋（如两间面馆），从每个成员各试一次起点，
 ## 收集每个覆盖全部所需 fid 的连通分量，所有有效街区都享受加成。
-func _combo_members_for(combo: Dictionary) -> Dictionary:
+func _combo_members_for(combo: Dictionary, layout: Variant = null) -> Dictionary:
+	var source: Array = buildings if layout == null else layout
 	var need: Array = combo.get("fids", [])
 	var members: Dictionary = {}
-	for i in buildings.size():
-		var fid := String(buildings[i]["fid"])
+	for i in source.size():
+		var fid := String(source[i]["fid"])
 		if need.has(fid):
 			if not members.has(fid):
 				members[fid] = []
@@ -1036,13 +1097,13 @@ func _combo_members_for(combo: Dictionary) -> Dictionary:
 			for j in all_idx:
 				if seen.has(j):
 					continue
-				if _footprints_touch(buildings[cur], buildings[j]):
+				if _footprints_touch(source[cur], source[j]):
 					seen[j] = true
 					queue.append(j)
 		var covered := {}
 		for j in seen.keys():
 			visited[j] = true
-			covered[String(buildings[j]["fid"])] = true
+			covered[String(source[j]["fid"])] = true
 		var all_covered := true
 		for fid in need:
 			if not covered.has(fid):
@@ -1053,6 +1114,80 @@ func _combo_members_for(combo: Dictionary) -> Dictionary:
 
 func _combo_active(combo: Dictionary) -> bool:
 	return not _combo_members_for(combo).is_empty()
+
+## 只读的假想布局，不触发发现、奖励、暂停，也不改变寻路或存档。
+func preview_placement(fid: String, gx: int, gy: int, moving_bid: int = -1) -> Dictionary:
+	var error := placement_error(fid, gx, gy, moving_bid)
+	var result := {"valid": error.is_empty(), "reason": error, "combos": [], "lost": [], "hints": [], "affected_bids": [], "income": 0, "before_income": 0}
+	if not error.is_empty():
+		return result
+	var layout: Array = buildings.duplicate()
+	var index := index_of_bid(moving_bid) if moving_bid >= 0 else layout.size()
+	var candidate: Dictionary
+	if moving_bid >= 0:
+		candidate = buildings[index].duplicate(true)
+		result["before_income"] = estimate_income(index)
+	else:
+		var f: Dictionary = ConfigDB.get_facility(fid)
+		candidate = {"fid": fid, "bid": -1, "size": f["size"], "theme": f["theme"], "tag": f.get("tag", ""), "base_income": f["income"], "level": 1, "disabled_until": 0}
+	candidate["gx"] = gx
+	candidate["gy"] = gy
+	if moving_bid >= 0:
+		layout[index] = candidate
+	else:
+		layout.append(candidate)
+	var best := 1.0
+	var affected := {}
+	for combo: Dictionary in ConfigDB.combos:
+		var members := _combo_members_for(combo, layout)
+		if members.has(index):
+			best = maxf(best, float(combo.get("income_mult", 1.0)))
+			result["combos"].append({"id": combo["id"], "name": combo["name"], "mult": float(combo.get("income_mult", 1.0)), "count": members.size(), "desc": combo.get("desc", "")})
+			for member in members:
+				if int(layout[member].get("bid", -1)) >= 0 and member != index:
+					affected[int(layout[member]["bid"])] = true
+		elif combo.get("fids", []).has(fid):
+			var connected := _layout_component(layout, index, combo["fids"])
+			var present := {}
+			for member in connected:
+				present[String(layout[member]["fid"])] = true
+			var missing := PackedStringArray()
+			for needed in combo["fids"]:
+				if not present.has(needed):
+					missing.append(String(ConfigDB.get_facility(String(needed)).get("name", needed)))
+			result["hints"].append("%s：未连接 %s" % [combo["name"], "、".join(missing)])
+		if moving_bid >= 0:
+			var previous: Dictionary = _combo_members.get(String(combo["id"]), {})
+			var lost := false
+			for member in previous:
+				if not members.has(member):
+					lost = true
+			if lost:
+				result["lost"].append(String(combo["name"]))
+	result["affected_bids"] = affected.keys()
+	var region := _layout_component(layout, index, [], String(candidate["theme"]))
+	var region_mult := 1.0
+	for tier in REGION_TIERS:
+		if region.size() >= int(tier["min"]):
+			region_mult = float(tier["mult"])
+			break
+	result["income"] = _income_details(candidate, region_mult, best, layout)["amount"]
+	return result
+
+func _layout_component(layout: Array, start: int, fids: Array = [], theme: String = "") -> Dictionary:
+	var seen := {start: true}
+	var pending: Array = [start]
+	while not pending.is_empty():
+		var current: int = pending.pop_back()
+		for i in layout.size():
+			if seen.has(i) or (not fids.is_empty() and not fids.has(String(layout[i]["fid"]))):
+				continue
+			if theme != "" and String(layout[i]["theme"]) != theme:
+				continue
+			if _footprints_touch(layout[current], layout[i]):
+				seen[i] = true
+				pending.append(i)
+	return seen
 
 func _calc_combo(i: int) -> float:
 	if i < 0 or i >= buildings.size():
@@ -1235,6 +1370,7 @@ func to_state() -> Dictionary:
 		"implants_installed": implants_installed,
 		"achievements": _ach_done.duplicate(),
 		"expansions": expansions,
+		"buildings_moved": buildings_moved,
 		"boss_kinds": boss_kinds_killed.duplicate(),
 		"ruins": ruins.keys().map(func(c: Vector2i) -> Array: return [c.x, c.y]),
 		"roads": roads.keys().map(func(c: Vector2i) -> Array: return [c.x, c.y]),
@@ -1286,7 +1422,9 @@ func from_state(data: Dictionary) -> void:
 	_broke_days = int(data.get("broke_days", 0))
 	_tutorial_done.clear()
 	for gid in data.get("tutorial", {}).keys():
-		_tutorial_done[String(gid)] = true
+		for goal in ConfigDB.tutorial_steps:
+			if String(goal["id"]) == String(gid):
+				_tutorial_done[String(gid)] = true
 	lifetime_income = int(data.get("lifetime_income", 0))
 	ruins_cleared = int(data.get("ruins_cleared", 0))
 	implants_installed = int(data.get("implants_installed", 0))
@@ -1294,6 +1432,7 @@ func from_state(data: Dictionary) -> void:
 	for aid in data.get("achievements", {}).keys():
 		_ach_done[String(aid)] = true
 	expansions = int(data.get("expansions", 0))
+	buildings_moved = int(data.get("buildings_moved", 0))
 	_announced_pending = Vector2i.ZERO
 	for bk in data.get("boss_kinds", {}).keys():
 		boss_kinds_killed[String(bk)] = true
@@ -1375,6 +1514,7 @@ func _reset_play() -> void:
 	implants_installed = 0
 	_ach_done.clear()
 	expansions = 0
+	buildings_moved = 0
 	_announced_pending = Vector2i.ZERO
 	_accum = 0.0
 	_region_dirty = true
@@ -1525,26 +1665,44 @@ func level_mult(level: int) -> float:
 	return 1.0 + 0.5 * float(level - 1)
 
 func estimate_income(idx: int) -> int:
+	return int(income_breakdown(idx).get("amount", 0))
+
+func income_breakdown(idx: int, level_override: int = -1) -> Dictionary:
 	if idx < 0 or idx >= buildings.size():
-		return 0
+		return {}
 	var b: Dictionary = buildings[idx]
-	if is_hacked(b):
-		return 0
-	var mult := level_mult(int(b["level"]))
-	mult *= region_mult_for(idx)
-	mult *= period_mult(String(b["theme"]), String(b["tag"]))
-	mult *= event_mult(String(b["theme"]), String(b["tag"]))
-	mult *= _aura_mult(b)
-	mult *= combo_mult_for(idx)
-	# 数据花丛：周边 2 格内科技类（tech）建筑收入 +5%。
-	if String(b["tag"]) == "tech" and _near_fid(b, "data_flower", 2):
-		mult *= 1.05
-	# 荒坂分部（传奇）：企业主题收入 ×2。
-	if String(b["theme"]) == "corporate" and _has_fid("arasaka_branch"):
-		mult *= 2.0
+	if level_override > 0:
+		b = b.duplicate()
+		b["level"] = level_override
+	return _income_details(b, region_mult_for(idx), combo_mult_for(idx), buildings)
+
+## 显示、预览和真实消费共用这一套倍率，避免解释与结算不一致。
+func _income_details(b: Dictionary, region: float, combo: float, layout: Array) -> Dictionary:
+	var factors: Array = [
+		{"label": "建筑等级", "mult": level_mult(int(b["level"]))},
+		{"label": "同主题区域", "mult": region},
+		{"label": "时段·" + PERIOD_NAMES[period()], "mult": period_mult(String(b["theme"]), String(b["tag"]))},
+		{"label": "事件" + ("·" + event_name if event_name != "" else ""), "mult": event_mult(String(b["theme"]), String(b["tag"]))},
+		{"label": "相性（取最高）", "mult": combo},
+	]
+	if String(b["theme"]) != "deco" and _near_fid(b, "biolum_tree", 2, layout):
+		factors.insert(4, {"label": "生物光树", "mult": 1.05})
+	if String(b["tag"]) == "tech" and _near_fid(b, "data_flower", 2, layout):
+		factors.append({"label": "数据花丛", "mult": 1.05})
+	if String(b["theme"]) == "corporate":
+		for other in layout:
+			if String(other["fid"]) == "arasaka_branch":
+				factors.append({"label": "荒坂分部", "mult": 2.0})
+				break
 	if bool(b.get("damaged", false)):
-		mult *= 0.55
-	return int(round(float(b["base_income"]) * mult))
+		factors.append({"label": "建筑受损", "mult": 0.55})
+	var raw := float(b["base_income"])
+	for factor in factors:
+		raw *= float(factor["mult"])
+	var stopped := is_hacked(b)
+	var amount := 0 if stopped else int(round(raw))
+	var office := int(round(float(b["base_income"]) * level_mult(int(b["level"])) * region)) if String(b["fid"]) == "corp_office" and not stopped else 0
+	return {"base": int(b["base_income"]), "factors": factors, "amount": amount, "stopped": stopped, "office_income": office, "casino": String(b["fid"]) == "underground_casino"}
 
 func payout(r, idx: int) -> int:
 	var amount := estimate_income(idx)
@@ -1573,8 +1731,9 @@ func _aura_mult(b: Dictionary) -> float:
 		return 1.0
 	return 1.05 if _near_fid(b, "biolum_tree", 2) else 1.0
 
-func _near_fid(b: Dictionary, fid: String, radius: int) -> bool:
-	for other in buildings:
+func _near_fid(b: Dictionary, fid: String, radius: int, layout: Variant = null) -> bool:
+	var source: Array = buildings if layout == null else layout
+	for other in source:
 		if String(other["fid"]) != fid:
 			continue
 		if _chebyshev(b, other) <= radius:
@@ -2724,17 +2883,20 @@ func selftest_tutorial() -> int:
 	if not _tutorial_done.has("earn"):
 		print("STAGE_B FAIL: earn 未完成")
 		fails += 1
-	# 一口气建到 3 栋 → build3 完成（连锁检查）。
 	build("neon_bar", 4, 2)
-	build("neon_bar", 6, 2)
 	_check_tutorial()
-	if not _tutorial_done.has("build3"):
-		print("STAGE_B FAIL: build3 未完成")
+	if not _tutorial_done.has("combo") or String(current_goal().get("id", "")) != "move1":
+		print("STAGE_B FAIL: 相性后应进入搬迁教学")
 		fails += 1
-	# 相性：面馆 + 酒吧贴邻已激活 → combo 完成。
+	move_building(bid_at(Vector2i(4, 2)), 2, 4)
 	_check_tutorial()
-	if not _tutorial_done.has("combo"):
-		print("STAGE_B FAIL: combo 未完成（相性=%d）" % combos_found.size())
+	if not _tutorial_done.has("move1") or _tutorial_done.has("clinic"):
+		print("STAGE_B FAIL: 搬迁后必须实际补齐医疗")
+		fails += 1
+	build("underground_clinic", 6, 2)
+	_check_tutorial()
+	if not _tutorial_done.has("clinic") or String(current_goal().get("id", "")) != "gig1":
+		print("STAGE_B FAIL: 医疗后应学习委托")
 		fails += 1
 	# 进度统计与存档往返。
 	var prog := goal_progress()
@@ -3078,6 +3240,17 @@ func _goal_value(check: String) -> float:
 			return float(combos_found.size())
 		"gigs":
 			return float(gigs_done)
+		"street_supper", "night_market":
+			return 1.0 if _combo_flags.has(check) else 0.0
+		"moves":
+			return float(buildings_moved)
+		"food_buildings", "health_buildings":
+			var need := "hunger" if check == "food_buildings" else "health"
+			var count := 0
+			for b in buildings:
+				if float(b.get("satisfy", {}).get(need, 0.0)) > 0.0 and not is_hacked(b):
+					count += 1
+			return float(count)
 		"satisfaction":
 			return _avg_satisfaction()
 		"bosses":
