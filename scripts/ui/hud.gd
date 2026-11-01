@@ -552,6 +552,7 @@ func _open_tab(id: String, animate: bool = true) -> void:
 	if _pages.has(id):
 		_pages[id].invalidate()
 	_slide_drawer(true, animate)
+	EventBus.music_context_changed.emit(id)
 
 func _close_drawer(animate: bool = true) -> void:
 	_cancel_build_modes()
@@ -559,6 +560,7 @@ func _close_drawer(animate: bool = true) -> void:
 	for k in ["build", "gig", "people", "threat", "armory", "cyber", "research", "combos", "ach", "expand"]:
 		_pages[k].visible = false
 	_slide_drawer(false, animate)
+	EventBus.music_context_changed.emit("")
 
 func _on_rail(id: String) -> void:
 	if _tab == id and _drawer_open:
@@ -800,6 +802,7 @@ func _dismiss_news() -> void:
 
 func _reset_dialogs() -> void:
 	_news_queue.clear()
+	EventBus.music_context_changed.emit(_tab)
 	for panel in [_news, _intro_warn, _cycle, _ask, _menu]:
 		if panel != null:
 			panel.visible = false
@@ -845,6 +848,7 @@ func _build_cycle() -> void:
 
 func _on_cycle_ready() -> void:
 	_defer_visible_news()
+	EventBus.music_context_changed.emit("result")
 	_cycle_items.clear()
 	_cycle_rid = -1
 	_rebuild_cycle_choices()
@@ -897,10 +901,12 @@ func _rebuild_cycle_choices() -> void:
 func _confirm_cycle() -> void:
 	Game.start_new_cycle(_cycle_items, _cycle_rid)
 	_cycle.visible = false
+	EventBus.music_context_changed.emit(_tab)
 	Game.set_speed(1)
 
 func _dismiss_cycle() -> void:
 	_cycle.visible = false
+	EventBus.music_context_changed.emit(_tab)
 	_show_next_news()
 	Game.resume_from("cycle")
 

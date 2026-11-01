@@ -19,4 +19,5 @@ signal news_paper(title: String, body: String)
 signal cycle_ready
 signal goal_changed
 signal session_reset
+signal music_context_changed(context: String)
 signal achievement_unlocked(id: String, title: String, desc: String, money: int, rep: int)

@@ -147,5 +147,30 @@ func run(main) -> int:
 	_expect(Save.migrate(invalid).is_empty(), "invalid resident rejected before load")
 	_expect(Save.migrate({}).is_empty(), "empty state rejected")
 	_expect(Save.slot_path() != Save.PATH, "test saves isolated from player progress")
+	# 音乐资源和场景优先级：不播放声音也能验证每个界面的选曲。
+	var score = preload("res://scripts/core/music.gd").new()
+	for cue in score.TRACKS:
+		var stream: AudioStream = score._stream(String(score.TRACKS[cue]))
+		_expect(stream is AudioStreamOggVorbis, "compressed soundtrack loads: " + String(cue))
+		if stream is AudioStreamOggVorbis:
+			_expect(stream.loop and stream.get_length() >= 80.0, "full-length looping soundtrack: " + String(cue))
+	for row in [[true, true, 0, "research", "menu"], [false, true, 1, "people", "boss"],
+		[false, false, 0, "build", "district_night"], [false, false, 3, "expand", "district_night"],
+		[false, false, 1, "build", "district_day"], [false, false, 2, "", "district_day"],
+		[false, false, 2, "people", "residents"], [false, false, 2, "gig", "contracts"],
+		[false, false, 2, "threat", "contracts"], [false, false, 2, "armory", "market"],
+		[false, false, 2, "research", "technology"], [false, false, 2, "cyber", "technology"],
+		[false, false, 2, "combos", "milestones"], [false, false, 2, "ach", "milestones"],
+		[false, true, 2, "result", "milestones"]]:
+		_expect(score.track_for_state(row[0], row[1], row[2], row[3]) == row[4], "soundtrack routing: " + String(row[3]))
+	var contexts: Array = []
+	var capture := func(context: String) -> void: contexts.append(context)
+	EventBus.music_context_changed.connect(capture)
+	hud._open_tab("research", false)
+	_expect(contexts.back() == "research", "opening panel sends music context")
+	hud._close_drawer(false)
+	_expect(contexts.back() == "", "closing panel returns street music context")
+	EventBus.music_context_changed.disconnect(capture)
+	score.free()
 	print("INTEGRATION TOTAL: %d checks, %d failures" % [checks, failures])
 	return failures
