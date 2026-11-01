@@ -12,6 +12,8 @@ var _grid: GridContainer
 var _desc: Label
 var _rotate: Button
 var _demolish: Button
+var _road: Button
+var _clear: Button
 var _cards: Dictionary = {}
 
 func _ready() -> void:
@@ -31,6 +33,12 @@ func _ready() -> void:
 	sc.add_child(_grid)
 	var foot := UIStyle.hbox(8)
 	root.add_child(foot)
+	_road = UIStyle.make_button("铺路", Color(0.6, 0.75, 1.0), Vector2(56, 36))
+	_road.pressed.connect(func() -> void: host.on_road_mode())
+	foot.add_child(_road)
+	_clear = UIStyle.make_button("清废墟", Color(0.85, 0.65, 0.5), Vector2(68, 36))
+	_clear.pressed.connect(func() -> void: host.on_clear_mode())
+	foot.add_child(_clear)
 	_rotate = UIStyle.make_button("旋转", Color(0.7, 0.9, 1.0), Vector2(64, 36))
 	_rotate.pressed.connect(func() -> void: host.on_rotate())
 	foot.add_child(_rotate)
@@ -113,7 +121,7 @@ func _find_filters() -> Array:
 func _make_card(f: Dictionary) -> PanelContainer:
 	var fid := String(f["id"])
 	var accent: Color = ConfigDB.theme_color(String(f["theme"]))
-	var need := int(f["need_star"])
+	var need := Game.building_star_req(String(f["id"]))
 	var locked: bool = Game.star < need
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(156, 72)
@@ -142,14 +150,14 @@ func _make_card(f: Dictionary) -> PanelContainer:
 	name.clip_text = true
 	col.add_child(name)
 	var price := UIStyle.label(12, UIStyle.MONEY)
-	price.text = "需 %d★" % need if locked else "€%s" % UIStyle.group(int(f["cost"]))
+	price.text = "需 %d★" % need if locked else "€%s" % UIStyle.group(Game.facility_cost(f))
 	col.add_child(price)
 	if locked:
 		card.modulate = Color(0.55, 0.55, 0.62, 1.0)
 	_cards[fid] = {
 		"panel": card,
 		"price": price,
-		"cost": int(f["cost"]),
+		"cost": Game.facility_cost(f),
 		"locked": locked,
 		"accent": accent,
 	}
@@ -158,9 +166,13 @@ func _make_card(f: Dictionary) -> PanelContainer:
 func _paint() -> void:
 	var mode := ""
 	var demo := false
+	var road_on := false
+	var clear_on := false
 	if host.view != null:
 		mode = String(host.view.build_mode)
 		demo = bool(host.view.demolish)
+		road_on = bool(host.view.road_mode)
+		clear_on = bool(host.view.clear_mode)
 	for fid in _cards.keys():
 		var rec: Dictionary = _cards[fid]
 		var card: PanelContainer = rec["panel"]
@@ -174,7 +186,15 @@ func _paint() -> void:
 			var poor: bool = Game.money < int(rec["cost"])
 			price.add_theme_color_override("font_color", UIStyle.DANGER if poor else UIStyle.MONEY)
 	_demolish.modulate = Color(1.35, 1.2, 1.2) if demo else Color.WHITE
+	_road.modulate = Color(1.2, 1.35, 1.3) if road_on else Color.WHITE
+	_clear.modulate = Color(1.35, 1.2, 1.0) if clear_on else Color.WHITE
 	_rotate.disabled = mode == ""
+	if road_on:
+		_desc.text = "铺路 €%d/格：人在道路上走得快（酸雨时失效）" % Game.ROAD_COST
+		return
+	if clear_on:
+		_desc.text = "清理废墟 €%d/格：清理后才能走和盖楼" % Game.RUIN_CLEAR_COST
+		return
 	if mode == "":
 		_desc.text = "选一栋，再到街上点格子放下"
 		return

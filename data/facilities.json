@@ -299,6 +299,7 @@
     "id": "research_lab",
     "name": "研究实验室",
     "en": "Research Lab",
+    "implemented": true,
     "theme": "corporate",
     "size": 2,
     "cost": 1500,
@@ -308,6 +309,21 @@
     "tag": "tech",
     "satisfy": {},
     "desc": "解锁新设施科技"
+  },
+  {
+    "id": "hack_bench",
+    "name": "黑客工作台",
+    "en": "Hacker Workbench",
+    "implemented": true,
+    "theme": "underground",
+    "size": 2,
+    "cost": 700,
+    "income": 10,
+    "max_level": 3,
+    "star": 2,
+    "tag": "tech",
+    "satisfy": {},
+    "desc": "赛博垃圾换知识点，再兑换武器义体强化剂（贴图待补）"
   },
   {
     "id": "neon_dance_club",

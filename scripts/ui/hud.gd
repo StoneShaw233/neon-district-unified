@@ -31,6 +31,14 @@ var _ask: PanelContainer
 var _intro_warn: PanelContainer
 var _intro_body: Label
 var _resume_speed := 1
+var _news: PanelContainer
+var _news_title: Label
+var _news_body: Label
+var _news_speed := 1
+var _cycle: PanelContainer
+var _cycle_list: VBoxContainer
+var _cycle_items: Array = []
+var _cycle_rid := -1
 
 var _tab := "build"
 var picking_uid := -1
@@ -42,12 +50,20 @@ const _TAB_NAME := {
 	"gig": "委托",
 	"people": "居民",
 	"threat": "威胁",
+	"armory": "军火",
+	"cyber": "义体",
+	"research": "研究",
+	"combos": "相性",
 }
 const _TAB_COLOR := {
 	"build": Color(1.0, 0.62, 0.28),
 	"gig": Color(0.4, 0.88, 1.0),
 	"people": Color(0.78, 0.55, 1.0),
 	"threat": Color(1.0, 0.38, 0.45),
+	"armory": Color(0.9, 0.8, 0.55),
+	"cyber": Color(0.5, 0.9, 0.72),
+	"research": Color(0.55, 0.72, 1.0),
+	"combos": Color(1.0, 0.85, 0.4),
 }
 
 func _ready() -> void:
@@ -65,6 +81,8 @@ func _ready() -> void:
 	_build_pause_menu()
 	_build_confirm()
 	_build_intro_warning()
+	_build_news()
+	_build_cycle()
 	EventBus.money_changed.connect(_on_money)
 	EventBus.notice.connect(_on_notice)
 	EventBus.speed_changed.connect(_on_speed)
@@ -72,6 +90,8 @@ func _ready() -> void:
 	EventBus.board_changed.connect(_invalidate_pages)
 	EventBus.boss_changed.connect(_invalidate_pages)
 	EventBus.intro_boss.connect(_on_intro_boss)
+	EventBus.news_paper.connect(_on_news_paper)
+	EventBus.cycle_ready.connect(_on_cycle_ready)
 	_on_money(Game.money)
 	_on_speed(Game.speed)
 	_open_tab("build", false)
@@ -272,7 +292,7 @@ func _build_rail() -> void:
 	add_child(rail)
 	var col := UIStyle.vbox(6)
 	rail.add_child(col)
-	for id in ["build", "gig", "people", "threat"]:
+	for id in ["build", "gig", "people", "threat", "armory", "cyber", "research", "combos"]:
 		var accent: Color = _TAB_COLOR[id]
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
@@ -327,6 +347,10 @@ func _build_drawer() -> void:
 		"gig": preload("res://scripts/ui/panel_gig.gd"),
 		"people": preload("res://scripts/ui/panel_people.gd"),
 		"threat": preload("res://scripts/ui/panel_threat.gd"),
+		"armory": preload("res://scripts/ui/panel_armory.gd"),
+		"cyber": preload("res://scripts/ui/panel_cyber.gd"),
+		"research": preload("res://scripts/ui/panel_research.gd"),
+		"combos": preload("res://scripts/ui/panel_combos.gd"),
 	}
 	for id in scripts.keys():
 		var page = scripts[id].new()
@@ -408,11 +432,33 @@ func _build_hint() -> void:
 func _cancel_build_modes() -> void:
 	if view == null:
 		return
-	if view.build_mode == "" and not view.demolish:
+	if view.build_mode == "" and not view.demolish and not view.road_mode and not view.clear_mode:
 		return
 	view.build_mode = ""
 	view.demolish = false
+	view.road_mode = false
+	view.clear_mode = false
 	EventBus.notice.emit("已取消建造")
+
+func on_road_mode() -> void:
+	if view == null:
+		return
+	view.build_mode = ""
+	view.demolish = false
+	view.clear_mode = false
+	view.road_mode = not view.road_mode
+	if view.road_mode:
+		EventBus.notice.emit("铺路：点可走的格子，€%d/格" % Game.ROAD_COST)
+
+func on_clear_mode() -> void:
+	if view == null:
+		return
+	view.build_mode = ""
+	view.demolish = false
+	view.road_mode = false
+	view.clear_mode = not view.clear_mode
+	if view.clear_mode:
+		EventBus.notice.emit("清废墟：点暗红色的格子，€%d/格" % Game.RUIN_CLEAR_COST)
 
 func _open_tab(id: String, animate: bool = true) -> void:
 	if id != "build":
@@ -423,7 +469,7 @@ func _open_tab(id: String, animate: bool = true) -> void:
 	if id != "threat":
 		boss_picked.clear()
 	_tab = id
-	for k in ["build", "gig", "people", "threat"]:
+	for k in ["build", "gig", "people", "threat", "armory", "cyber", "research", "combos"]:
 		_pages[k].visible = k == id
 	if _pages.has(id):
 		_pages[id].invalidate()
@@ -432,7 +478,7 @@ func _open_tab(id: String, animate: bool = true) -> void:
 func _close_drawer(animate: bool = true) -> void:
 	_cancel_build_modes()
 	_tab = ""
-	for k in ["build", "gig", "people", "threat"]:
+	for k in ["build", "gig", "people", "threat", "armory", "cyber", "research", "combos"]:
 		_pages[k].visible = false
 	_slide_drawer(false, animate)
 
@@ -489,9 +535,12 @@ func _star_ratio() -> float:
 		"bosses": Game.bosses_killed,
 		"rep": Game.rep,
 		"buildings": Game.buildings.size(),
+		"t5": Game.t5_gigs_done,
+		"maxed": Game.maxed_building_count(),
+		"mastery": Game.top_mastery_count(),
 	}
 	for key in cur.keys():
-		var goal := int(req[key])
+		var goal := int(req.get(key, 0))
 		if goal <= 0:
 			continue
 		n += 1
@@ -616,6 +665,145 @@ func _dismiss_intro() -> void:
 	_open_tab("threat")
 	Game.set_speed(1)
 
+## 报纸（阶段 12）：升星/首次相性/首次讨伐某类 Boss 时弹出并暂停。
+func _build_news() -> void:
+	_news = PanelContainer.new()
+	_news.anchor_left = 0.5
+	_news.anchor_right = 0.5
+	_news.anchor_top = 0.5
+	_news.anchor_bottom = 0.5
+	_news.offset_left = -240.0
+	_news.offset_right = 240.0
+	_news.offset_top = -120.0
+	_news.offset_bottom = 120.0
+	_news.mouse_filter = Control.MOUSE_FILTER_STOP
+	_news.add_theme_stylebox_override("panel", UIStyle.panel_box(UIStyle.GOLD))
+	_news.visible = false
+	add_child(_news)
+	var col := UIStyle.vbox(10)
+	_news.add_child(col)
+	_news_title = UIStyle.label(18, UIStyle.GOLD)
+	_news_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_news_title)
+	_news_body = UIStyle.label(13, UIStyle.INK)
+	_news_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_news_body.custom_minimum_size = Vector2(400, 0)
+	_news_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_news_body)
+	var go := UIStyle.make_button("继续", UIStyle.MONEY, Vector2(400, 36))
+	go.pressed.connect(_dismiss_news)
+	col.add_child(go)
+
+func _on_news_paper(title: String, body: String) -> void:
+	if _news == null:
+		return
+	_news_speed = Game.speed if Game.speed > 0 else 1
+	Game.set_speed(0)
+	_news_title.text = title
+	_news_body.text = body
+	_news.visible = true
+	if _menu != null:
+		_menu.visible = false
+
+func _dismiss_news() -> void:
+	if _news != null:
+		_news.visible = false
+	if not Game.at_menu and not Game.intro_warning:
+		Game.set_speed(_news_speed)
+
+## 周目结算面板（阶段 12）：第 15 年早晨弹出。
+func _build_cycle() -> void:
+	_cycle = PanelContainer.new()
+	_cycle.anchor_left = 0.5
+	_cycle.anchor_right = 0.5
+	_cycle.anchor_top = 0.5
+	_cycle.anchor_bottom = 0.5
+	_cycle.offset_left = -260.0
+	_cycle.offset_right = 260.0
+	_cycle.offset_top = -260.0
+	_cycle.offset_bottom = 260.0
+	_cycle.mouse_filter = Control.MOUSE_FILTER_STOP
+	_cycle.add_theme_stylebox_override("panel", UIStyle.panel_box(Color(0.35, 0.9, 1.0)))
+	_cycle.visible = false
+	add_child(_cycle)
+	var col := UIStyle.vbox(8)
+	_cycle.add_child(col)
+	var title := UIStyle.label(18, UIStyle.GOLD)
+	title.text = "第 15 年 · 街区传奇已成"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(title)
+	var body := UIStyle.label(12, UIStyle.MUTED)
+	body.text = "新周目可保留：2 件物品、1 名居民（属性/等级/精通）、相性图鉴"
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(body)
+	_cycle_list = UIStyle.vbox(6)
+	col.add_child(_cycle_list)
+	var go := UIStyle.make_button("开启新周目", UIStyle.MONEY, Vector2(460, 36))
+	go.pressed.connect(_confirm_cycle)
+	col.add_child(go)
+	var stay := UIStyle.make_button("继续经营", UIStyle.INK, Vector2(460, 36))
+	stay.pressed.connect(_dismiss_cycle)
+	col.add_child(stay)
+
+func _on_cycle_ready() -> void:
+	_cycle_items.clear()
+	_cycle_rid = -1
+	_rebuild_cycle_choices()
+	_cycle.visible = true
+	if _menu != null:
+		_menu.visible = false
+
+func _rebuild_cycle_choices() -> void:
+	for c in _cycle_list.get_children():
+		c.queue_free()
+	var items_title := UIStyle.label(11, UIStyle.DIM)
+	items_title.text = "选 2 件物品（可空）"
+	_cycle_list.add_child(items_title)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	_cycle_list.add_child(grid)
+	for wid in Game.warehouse.keys():
+		if int(Game.warehouse[wid]) <= 0:
+			continue
+		var nm := String(wid)
+		if ConfigDB.weapons.has(String(wid)):
+			nm = String(ConfigDB.weapons[String(wid)]["name"])
+		elif ConfigDB.cyberware.has(String(wid)):
+			nm = "义体·" + String(ConfigDB.cyberware[String(wid)]["name"])
+		var on: bool = _cycle_items.has(String(wid))
+		var b := UIStyle.make_button(("✓ " if on else "") + nm + " ×%d" % int(Game.warehouse[wid]), UIStyle.INK, Vector2(0, 26))
+		b.pressed.connect(func() -> void:
+			if _cycle_items.has(String(wid)):
+				_cycle_items.erase(String(wid))
+			elif _cycle_items.size() < 2:
+				_cycle_items.append(String(wid))
+			_rebuild_cycle_choices()
+		)
+		grid.add_child(b)
+	var res_title := UIStyle.label(11, UIStyle.DIM)
+	res_title.text = "选 1 名居民（可空）"
+	_cycle_list.add_child(res_title)
+	var rgrid := GridContainer.new()
+	rgrid.columns = 2
+	_cycle_list.add_child(rgrid)
+	for r in Game.residents:
+		var on: bool = _cycle_rid == int(r.id)
+		var b2 := UIStyle.make_button(("✓ " if on else "") + "%s · %s Lv%d" % [String(r.rname), String(r.job_name), int(r.level)], UIStyle.INK, Vector2(0, 26))
+		b2.pressed.connect(func() -> void:
+			_cycle_rid = -1 if on else int(r.id)
+			_rebuild_cycle_choices()
+		)
+		rgrid.add_child(b2)
+
+func _confirm_cycle() -> void:
+	Game.start_new_cycle(_cycle_items, _cycle_rid)
+	_cycle.visible = false
+	Game.set_speed(1)
+
+func _dismiss_cycle() -> void:
+	_cycle.visible = false
+	Game.set_speed(1)
+
 func _resume_play() -> void:
 	Game.set_speed(_resume_speed if _resume_speed > 0 else 1)
 
@@ -630,6 +818,8 @@ func _confirm_new_game() -> void:
 	if view != null:
 		view.build_mode = ""
 		view.demolish = false
+		view.road_mode = false
+		view.clear_mode = false
 		view.selected_bid = -1
 		view.selected_rid = -1
 	Game.new_game()
@@ -706,6 +896,6 @@ func _on_star(star: int, title: String) -> void:
 		_pages["build"].invalidate()
 
 func _invalidate_pages() -> void:
-	for id in ["gig", "threat", "people", "build"]:
+	for id in ["gig", "threat", "people", "build", "armory", "cyber", "research", "combos"]:
 		if _pages.has(id):
 			_pages[id].invalidate()
