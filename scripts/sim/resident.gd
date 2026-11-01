@@ -53,6 +53,8 @@ var weapon_id: String = ""
 var implants: Dictionary = {}
 ## 讨伐贡献（阶段 12 年度大赏用）：每次成功讨伐 Boss +1，大赏后清零。
 var boss_acc: int = 0
+## 连续不满天数（压力系统）：满意度 <35 累加，≥45 清零，满 3 天搬走。
+var unhappy_days: int = 0
 
 ## 武器对某系战力的加成。
 func weapon_power(key: String) -> int:
@@ -191,7 +193,10 @@ func _pick_facility(game, need: String) -> int:
 		var amount := float(sat.get(need, 0.0))
 		if amount <= 0.0:
 			continue
-		var d: float = float(game.dist_to_building(cell, i)) + 1.0
+		var route: Array = game.approach_path(i, cell)
+		if route.is_empty():
+			continue
+		var d: float = float(route.size())
 		var score: float = amount * float(game.region_mult_for(i)) * float(game.period_mult(String(b["theme"]), String(b["tag"]))) * 14.0 / d
 		if score > best_score:
 			best_score = score
@@ -200,18 +205,16 @@ func _pick_facility(game, need: String) -> int:
 
 func _go(game, idx: int) -> bool:
 	var bid := int(game.buildings[idx]["bid"])
-	var goal: Vector2i = game.approach_cell(idx, cell)
-	if goal.x < 0:
+	var p: Array = game.approach_path(idx, cell)
+	if p.is_empty():
 		return false
+	var goal: Vector2i = p[-1]
 	if goal == cell:
 		target_bid = bid
 		path.clear()
 		state = State.CONSUME
 		timer = CONSUME_TICKS
 		return true
-	var p: Array = game.resident_path(cell, goal)
-	if p.is_empty():
-		return false
 	path.clear()
 	for c in p:
 		path.append(c)

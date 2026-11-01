@@ -42,9 +42,12 @@ var _btn_job: Button
 var _picker_open := false
 
 func _ready() -> void:
+	clip_contents = true
 	add_theme_stylebox_override("panel", UIStyle.panel_box(UIStyle.GOLD))
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var root := UIStyle.vbox(8)
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(root)
 	var head := UIStyle.hbox(8)
 	root.add_child(head)
@@ -60,9 +63,7 @@ func _ready() -> void:
 	_sub = UIStyle.label(12, UIStyle.MUTED)
 	_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	titles.add_child(_sub)
-	var sc := ScrollContainer.new()
-	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var sc := UIStyle.fill_scroll()
 	root.add_child(sc)
 	_body = UIStyle.vbox(6)
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL

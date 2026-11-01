@@ -2,6 +2,8 @@ extends Control
 ## 顶栏、左侧竖轨、按需展开的面板、右侧详情。规则仍在 Game 里。
 
 const UIStyle := preload("res://scripts/ui/ui_style.gd")
+const DRAWER_WIDTH := 480.0
+const DRAWER_LEFT := 84.0
 
 var view
 var bank
@@ -34,7 +36,7 @@ var _resume_speed := 1
 var _news: PanelContainer
 var _news_title: Label
 var _news_body: Label
-var _news_speed := 1
+var _news_queue: Array[Dictionary] = []
 var _cycle: PanelContainer
 var _cycle_list: VBoxContainer
 var _cycle_items: Array = []
@@ -54,6 +56,8 @@ const _TAB_NAME := {
 	"cyber": "义体",
 	"research": "研究",
 	"combos": "相性",
+	"ach": "成就",
+	"expand": "扩张",
 }
 const _TAB_COLOR := {
 	"build": Color(1.0, 0.62, 0.28),
@@ -64,6 +68,8 @@ const _TAB_COLOR := {
 	"cyber": Color(0.5, 0.9, 0.72),
 	"research": Color(0.55, 0.72, 1.0),
 	"combos": Color(1.0, 0.85, 0.4),
+	"ach": Color(1.0, 0.92, 0.6),
+	"expand": Color(0.65, 1.0, 0.8),
 }
 
 func _ready() -> void:
@@ -78,6 +84,7 @@ func _ready() -> void:
 	_build_notices()
 	_build_headline()
 	_build_hint()
+	_build_goal_card()
 	_build_pause_menu()
 	_build_confirm()
 	_build_intro_warning()
@@ -92,6 +99,8 @@ func _ready() -> void:
 	EventBus.intro_boss.connect(_on_intro_boss)
 	EventBus.news_paper.connect(_on_news_paper)
 	EventBus.cycle_ready.connect(_on_cycle_ready)
+	EventBus.achievement_unlocked.connect(_on_achievement)
+	EventBus.session_reset.connect(_reset_dialogs)
 	_on_money(Game.money)
 	_on_speed(Game.speed)
 	_open_tab("build", false)
@@ -113,6 +122,7 @@ func _process(delta: float) -> void:
 	if _drawer_open and _pages.has(_tab):
 		_pages[_tab].refresh()
 	_pages["inspect"].refresh()
+	_tick_goal_card()
 	_tick_hint(delta)
 	_tick_notices(delta)
 	_tick_headline(delta)
@@ -286,31 +296,39 @@ func _build_rail() -> void:
 	rail.offset_top = 48.0
 	rail.offset_bottom = -8.0
 	rail.offset_left = 8.0
-	rail.offset_right = 56.0
+	rail.offset_right = 76.0
 	rail.mouse_filter = Control.MOUSE_FILTER_STOP
-	rail.add_theme_stylebox_override("panel", UIStyle.panel_box(Color(0.55, 0.7, 1.0)))
+	var sb := UIStyle.panel_box(Color(0.55, 0.7, 1.0))
+	sb.content_margin_left = 4
+	sb.content_margin_right = 4
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	rail.add_theme_stylebox_override("panel", sb)
 	add_child(rail)
-	var col := UIStyle.vbox(6)
+	var col := UIStyle.vbox(4)
 	rail.add_child(col)
-	for id in ["build", "gig", "people", "threat", "armory", "cyber", "research", "combos"]:
+	for id in ["build", "gig", "people", "threat", "armory", "cyber", "research", "combos", "ach", "expand"]:
 		var accent: Color = _TAB_COLOR[id]
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(40, 52)
+		b.custom_minimum_size = Vector2(60, 46)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = false
 		b.pressed.connect(_on_rail.bind(id))
-		var inner := UIStyle.vbox(2)
+		var inner := UIStyle.vbox(1)
 		inner.alignment = BoxContainer.ALIGNMENT_CENTER
 		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		b.add_child(inner)
 		var swatch := ColorRect.new()
-		swatch.custom_minimum_size = Vector2(16, 16)
+		swatch.custom_minimum_size = Vector2(14, 10)
 		swatch.color = accent
 		swatch.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(swatch)
-		var name := UIStyle.label(11, UIStyle.INK)
+		var name := UIStyle.label(12, UIStyle.INK)
 		name.text = _TAB_NAME[id]
 		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name.clip_text = false
 		inner.add_child(name)
 		if id == "threat":
 			_threat_dot = ColorRect.new()
@@ -333,14 +351,17 @@ func _build_drawer() -> void:
 	_drawer.anchor_bottom = 1.0
 	_drawer.offset_top = 48.0
 	_drawer.offset_bottom = -8.0
-	_drawer.offset_left = 64.0
-	_drawer.offset_right = 424.0
+	_drawer.offset_left = DRAWER_LEFT
+	_drawer.offset_right = DRAWER_LEFT + DRAWER_WIDTH
+	_drawer.clip_contents = true
 	_drawer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_drawer.add_theme_stylebox_override("panel", UIStyle.panel_box(Color(0.45, 0.75, 1.0)))
 	add_child(_drawer)
-	var stack := Control.new()
-	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var stack := MarginContainer.new()
+	stack.clip_contents = true
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.mouse_filter = Control.MOUSE_FILTER_STOP
 	_drawer.add_child(stack)
 	var scripts := {
 		"build": preload("res://scripts/ui/panel_build.gd"),
@@ -351,11 +372,15 @@ func _build_drawer() -> void:
 		"cyber": preload("res://scripts/ui/panel_cyber.gd"),
 		"research": preload("res://scripts/ui/panel_research.gd"),
 		"combos": preload("res://scripts/ui/panel_combos.gd"),
+		"ach": preload("res://scripts/ui/panel_achievements.gd"),
+		"expand": preload("res://scripts/ui/panel_expand.gd"),
 	}
 	for id in scripts.keys():
 		var page = scripts[id].new()
 		page.host = self
-		page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		page.clip_contents = true
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		page.visible = false
 		stack.add_child(page)
 		_pages[id] = page
@@ -371,6 +396,7 @@ func _build_inspect() -> void:
 	page.offset_right = -12.0
 	page.offset_top = 48.0
 	page.offset_bottom = -8.0
+	page.clip_contents = true
 	page.visible = false
 	add_child(page)
 	_pages["inspect"] = page
@@ -384,8 +410,8 @@ func _build_notices() -> void:
 	_notice_box.anchor_right = 0.0
 	_notice_box.anchor_top = 1.0
 	_notice_box.anchor_bottom = 1.0
-	_notice_box.offset_left = 432.0
-	_notice_box.offset_right = 800.0
+	_notice_box.offset_left = 572.0
+	_notice_box.offset_right = 920.0
 	_notice_box.offset_top = -220.0
 	_notice_box.offset_bottom = -16.0
 	_notice_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -416,6 +442,58 @@ func _build_headline() -> void:
 	_head_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_head_body)
 
+var _goal_card: PanelContainer
+var _goal_title: Label
+var _goal_text: Label
+var _goal_hint: Label
+var _goal_bar: ProgressBar
+
+## 新手引导目标卡（阶段 B）：显示当前目标与提示，全部完成后变灰收起。
+func _build_goal_card() -> void:
+	_goal_card = PanelContainer.new()
+	_goal_card.anchor_left = 0.0
+	_goal_card.anchor_top = 0.0
+	_goal_card.offset_left = 590.0
+	_goal_card.offset_top = 56.0
+	_goal_card.offset_right = 1000.0
+	_goal_card.custom_minimum_size = Vector2(410, 0)
+	_goal_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_goal_card.add_theme_stylebox_override("panel", UIStyle.card_box(UIStyle.GOLD, false))
+	add_child(_goal_card)
+	var col := UIStyle.vbox(3)
+	_goal_card.add_child(col)
+	_goal_title = UIStyle.label(11, UIStyle.GOLD)
+	col.add_child(_goal_title)
+	_goal_text = UIStyle.label(14, UIStyle.INK)
+	_goal_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_goal_text)
+	_goal_hint = UIStyle.label(11, UIStyle.MUTED)
+	_goal_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_goal_hint)
+	_goal_bar = UIStyle.meter(float(maxi(1, ConfigDB.tutorial_steps.size())), UIStyle.GOLD)
+	_goal_bar.custom_minimum_size = Vector2(0, 6)
+	col.add_child(_goal_bar)
+
+func _tick_goal_card() -> void:
+	if _goal_card == null:
+		return
+	if Game.at_menu:
+		_goal_card.visible = false
+		return
+	_goal_card.visible = true
+	var goal: Dictionary = Game.current_goal()
+	var prog: Vector2i = Game.goal_progress()
+	_goal_bar.max_value = float(maxi(1, prog.y))
+	_goal_bar.value = float(prog.x)
+	if goal.is_empty():
+		_goal_title.text = "✓ 新手引导完成 %d/%d" % [prog.x, prog.y]
+		_goal_text.text = "自由发展吧：升星、扩张、凑更多相性"
+		_goal_hint.text = "按空格暂停 · Esc 取消当前操作"
+		return
+	_goal_title.text = "当前目标 %d/%d" % [prog.x + 1, prog.y]
+	_goal_text.text = String(goal.get("text", ""))
+	_goal_hint.text = String(goal.get("hint", ""))
+
 func _build_hint() -> void:
 	_hint = UIStyle.label(12, Color(0.7, 0.76, 0.9, 0.9))
 	_hint.text = "左键放置或点选 · R 旋转 · 右键拖画面 · 滚轮缩放 · 空格暂停 · Esc 取消"
@@ -423,7 +501,7 @@ func _build_hint() -> void:
 	_hint.anchor_right = 1.0
 	_hint.anchor_top = 1.0
 	_hint.anchor_bottom = 1.0
-	_hint.offset_left = 440.0
+	_hint.offset_left = 576.0
 	_hint.offset_right = -300.0
 	_hint.offset_top = -28.0
 	_hint.offset_bottom = -8.0
@@ -469,7 +547,7 @@ func _open_tab(id: String, animate: bool = true) -> void:
 	if id != "threat":
 		boss_picked.clear()
 	_tab = id
-	for k in ["build", "gig", "people", "threat", "armory", "cyber", "research", "combos"]:
+	for k in ["build", "gig", "people", "threat", "armory", "cyber", "research", "combos", "ach", "expand"]:
 		_pages[k].visible = k == id
 	if _pages.has(id):
 		_pages[id].invalidate()
@@ -478,7 +556,7 @@ func _open_tab(id: String, animate: bool = true) -> void:
 func _close_drawer(animate: bool = true) -> void:
 	_cancel_build_modes()
 	_tab = ""
-	for k in ["build", "gig", "people", "threat", "armory", "cyber", "research", "combos"]:
+	for k in ["build", "gig", "people", "threat", "armory", "cyber", "research", "combos", "ach", "expand"]:
 		_pages[k].visible = false
 	_slide_drawer(false, animate)
 
@@ -492,10 +570,10 @@ func _slide_drawer(open: bool, animate: bool) -> void:
 	_drawer_open = open
 	if _drawer_tween != null and _drawer_tween.is_valid():
 		_drawer_tween.kill()
-	var x := 64.0 if open else -360.0
+	var x := DRAWER_LEFT if open else -DRAWER_WIDTH
 	if not animate:
 		_drawer.offset_left = x
-		_drawer.offset_right = x + 360.0
+		_drawer.offset_right = x + DRAWER_WIDTH
 		_drawer.visible = open
 		_drawer.mouse_filter = Control.MOUSE_FILTER_STOP if open else Control.MOUSE_FILTER_IGNORE
 		return
@@ -503,7 +581,7 @@ func _slide_drawer(open: bool, animate: bool) -> void:
 	_drawer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_drawer_tween = create_tween()
 	_drawer_tween.tween_property(_drawer, "offset_left", x, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_drawer_tween.parallel().tween_property(_drawer, "offset_right", x + 360.0, 0.18)
+	_drawer_tween.parallel().tween_property(_drawer, "offset_right", x + DRAWER_WIDTH, 0.18)
 	if not open:
 		_drawer_tween.finished.connect(func() -> void:
 			if not _drawer_open:
@@ -654,6 +732,7 @@ func _build_intro_warning() -> void:
 	col.add_child(go)
 
 func _on_intro_boss(boss_name: String, hours: int, power: int) -> void:
+	_defer_visible_news()
 	_intro_body.text = "「%s」闯进街区，战力 %d。\n%d 小时后才会动手。第一下只让店停业，不会拆掉最后一栋。\n时间已暂停。" % [boss_name, power, hours]
 	_intro_warn.visible = true
 	if _menu != null:
@@ -663,7 +742,8 @@ func _dismiss_intro() -> void:
 	Game.intro_warning = false
 	_intro_warn.visible = false
 	_open_tab("threat")
-	Game.set_speed(1)
+	_show_next_news()
+	Game.resume_from("intro")
 
 ## 报纸（阶段 12）：升星/首次相性/首次讨伐某类 Boss 时弹出并暂停。
 func _build_news() -> void:
@@ -697,10 +777,16 @@ func _build_news() -> void:
 func _on_news_paper(title: String, body: String) -> void:
 	if _news == null:
 		return
-	_news_speed = Game.speed if Game.speed > 0 else 1
-	Game.set_speed(0)
-	_news_title.text = title
-	_news_body.text = body
+	_news_queue.append({"title": title, "body": body})
+	Game.pause_for("news")
+	_show_next_news()
+
+func _show_next_news() -> void:
+	if _news.visible or _news_queue.is_empty() or _intro_warn.visible or _cycle.visible:
+		return
+	var item: Dictionary = _news_queue.pop_front()
+	_news_title.text = String(item["title"])
+	_news_body.text = String(item["body"])
 	_news.visible = true
 	if _menu != null:
 		_menu.visible = false
@@ -708,8 +794,20 @@ func _on_news_paper(title: String, body: String) -> void:
 func _dismiss_news() -> void:
 	if _news != null:
 		_news.visible = false
-	if not Game.at_menu and not Game.intro_warning:
-		Game.set_speed(_news_speed)
+	_show_next_news()
+	if _news_queue.is_empty() and not _news.visible:
+		Game.resume_from("news")
+
+func _reset_dialogs() -> void:
+	_news_queue.clear()
+	for panel in [_news, _intro_warn, _cycle, _ask, _menu]:
+		if panel != null:
+			panel.visible = false
+
+func _defer_visible_news() -> void:
+	if _news.visible:
+		_news_queue.push_front({"title": _news_title.text, "body": _news_body.text})
+		_news.visible = false
 
 ## 周目结算面板（阶段 12）：第 15 年早晨弹出。
 func _build_cycle() -> void:
@@ -746,6 +844,7 @@ func _build_cycle() -> void:
 	col.add_child(stay)
 
 func _on_cycle_ready() -> void:
+	_defer_visible_news()
 	_cycle_items.clear()
 	_cycle_rid = -1
 	_rebuild_cycle_choices()
@@ -802,7 +901,8 @@ func _confirm_cycle() -> void:
 
 func _dismiss_cycle() -> void:
 	_cycle.visible = false
-	Game.set_speed(1)
+	_show_next_news()
+	Game.resume_from("cycle")
 
 func _resume_play() -> void:
 	Game.set_speed(_resume_speed if _resume_speed > 0 else 1)
@@ -832,6 +932,7 @@ func _on_speed(s: int) -> void:
 		_resume_speed = s
 	for i in _speed_buttons.size():
 		var b: Button = _speed_buttons[i]
+		b.disabled = Game.has_modal_pause()
 		var on: bool = i == s
 		var accent := UIStyle.GOLD if on else Color(0.55, 0.88, 1.0)
 		b.add_theme_color_override("font_color", accent)
@@ -839,7 +940,7 @@ func _on_speed(s: int) -> void:
 		b.add_theme_stylebox_override("hover", UIStyle.button_box(accent, true))
 		b.add_theme_stylebox_override("pressed", UIStyle.button_box(accent, true))
 	if _menu != null:
-		_menu.visible = s == 0 and not Game.at_menu and not Game.intro_warning
+		_menu.visible = s == 0 and not Game.at_menu and not Game.has_modal_pause()
 
 func _on_speed_button(s: int) -> void:
 	Game.set_speed(s)
@@ -890,12 +991,25 @@ func _on_star(star: int, title: String) -> void:
 	_head_time = 3.4
 	_head.modulate.a = 1.0
 	_head.scale = Vector2(0.92, 0.92)
+
+## 成就解锁：复用头条条插播一条金色提示（阶段 C）。
+func _on_achievement(_id: String, title: String, desc: String, money: int, rep: int) -> void:
+	var extra := PackedStringArray()
+	if money > 0:
+		extra.append("€%s" % UIStyle.group(money))
+	if rep > 0:
+		extra.append("声望 +%d" % rep)
+	_head_body.text = "🏆 %s\n%s%s" % [title, desc, ("  ·  " + " / ".join(extra)) if extra.size() > 0 else ""]
+	_head.visible = true
+	_head_time = 3.0
+	_head.modulate.a = 1.0
+	_head.scale = Vector2(0.92, 0.92)
 	var tw := create_tween()
 	tw.tween_property(_head, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if _pages.has("build"):
 		_pages["build"].invalidate()
 
 func _invalidate_pages() -> void:
-	for id in ["gig", "threat", "people", "build", "armory", "cyber", "research", "combos"]:
+	for id in ["gig", "threat", "people", "build", "armory", "cyber", "research", "combos", "ach", "expand"]:
 		if _pages.has(id):
 			_pages[id].invalidate()

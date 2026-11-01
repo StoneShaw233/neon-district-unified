@@ -1,0 +1,13 @@
+* text=auto
+*.gd text eol=lf
+*.json text eol=lf
+*.godot text eol=lf
+*.tscn text eol=lf
+*.md text eol=lf
+*.ps1 text eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.wav binary
+*.ttf binary
+*.xmind binary

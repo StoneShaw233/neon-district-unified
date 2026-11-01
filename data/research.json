@@ -6,7 +6,7 @@
     "cost": 900,
     "hours": 5,
     "unlocks": "used_cyber_stall",
-    "desc": "把改装技术下沉到街头：二手义体摊提前 1 星可用"
+    "desc": "解锁后可从二手义体摊先买 ★★"
   },
   {
     "id": "neural_protocol",
@@ -15,7 +15,7 @@
     "cost": 700,
     "hours": 4,
     "unlocks": "data_broker",
-    "desc": "解析神经数据协议：数据交易所提前 1 星可用"
+    "desc": "数据交易所提前 1 星可建"
   },
   {
     "id": "corp_encryption",
@@ -24,7 +24,7 @@
     "cost": 1100,
     "hours": 6,
     "unlocks": "luxury_apartment",
-    "desc": "破解企业内网：豪华公寓提前 1 星可用"
+    "desc": "豪华公寓提前 1 星可建"
   },
   {
     "id": "underground_engineering",
@@ -33,6 +33,6 @@
     "cost": 500,
     "hours": 3,
     "unlocks": "holo_theater",
-    "desc": "地下施工技术：全息影院提前 1 星可用"
+    "desc": "全息影院提前 1 星可建"
   }
 ]

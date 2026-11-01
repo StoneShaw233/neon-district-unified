@@ -22,6 +22,10 @@ var research_list: Array = []
 var combos: Array = []
 var theme_jobs: Dictionary = {}
 var start_town: Array = []
+## 新手引导目标链（tutorial.json）。
+var tutorial_steps: Array = []
+## 成就表（achievements.json）。
+var achievements: Array = []
 
 ## 底栏分组顺序。不在这里的主题排在最后。
 const THEME_ORDER: PackedStringArray = [
@@ -98,6 +102,18 @@ func _ready() -> void:
 	if tobj is Dictionary:
 		for t in tobj.get("buildings", []):
 			start_town.append(t)
+	var tut = _load("res://data/tutorial.json")
+	if tut is Dictionary:
+		for st in tut.get("steps", []):
+			st["n"] = float(st.get("n", 1))
+			tutorial_steps.append(st)
+	var ach = _load("res://data/achievements.json")
+	if ach is Dictionary:
+		for a in ach.get("achievements", []):
+			a["n"] = float(a.get("n", 1))
+			a["money"] = int(a.get("money", 0))
+			a["rep"] = int(a.get("rep", 0))
+			achievements.append(a)
 
 func _load(path: String) -> Variant:
 	if not FileAccess.file_exists(path):

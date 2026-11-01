@@ -18,13 +18,18 @@ var _cache: Dictionary = {}
 
 
 func _exit_tree() -> void:
-	if _a != null:
-		_a.stop()
-	if _b != null:
-		_b.stop()
+	for player in [_a, _b]:
+		if is_instance_valid(player):
+			player.stop()
+			player.stream = null
+	_cache.clear()
 
 
 func _ready() -> void:
+	# 无窗口验证不播放声音；音频设备线程在强制退出时可能仍持有播放对象。
+	if DisplayServer.get_name() == "headless":
+		set_process(false)
+		return
 	_a = AudioStreamPlayer.new()
 	_b = AudioStreamPlayer.new()
 	for p in [_a, _b]:

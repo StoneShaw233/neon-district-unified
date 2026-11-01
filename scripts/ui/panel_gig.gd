@@ -7,16 +7,19 @@ var host
 var _sig := ""
 var _missions: VBoxContainer
 var _list: VBoxContainer
+var _mission_sig := ""
 
 func _ready() -> void:
+	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	var root := UIStyle.vbox(8)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(root)
 	_missions = UIStyle.vbox(2)
 	root.add_child(_missions)
-	var sc := ScrollContainer.new()
-	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var sc := UIStyle.fill_scroll()
 	root.add_child(sc)
 	_list = UIStyle.vbox(8)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -33,11 +36,19 @@ func refresh() -> void:
 	for g in Game.gig_board:
 		sig += str(g["uid"]) + ","
 	for m in Game.missions:
-		sig += "m%s%d" % [m["kind"], int(m["left"])]
+		sig += "m%s%s" % [m["kind"], str(m["rids"])]
+	for r in Game.residents:
+		sig += "r%d:%d:%d:%d:%d" % [r.id, r.state, int(Game.can_send(r.id)), Game.battle_power(r, "combat"), Game.battle_power(r, "hack")]
+		sig += ":%d" % Game.battle_power(r, "social")
+	var mission_sig := ""
+	for m in Game.missions:
+		mission_sig += "%s:%s:%d;" % [m["kind"], str(m["rids"]), Game.hours_left(int(m["left"]))]
+	if mission_sig != _mission_sig or _sig.is_empty():
+		_mission_sig = mission_sig
+		_rebuild_missions()
 	if sig == _sig:
 		return
 	_sig = sig
-	_rebuild_missions()
 	_rebuild_list()
 
 func _rebuild_missions() -> void:
@@ -49,7 +60,14 @@ func _rebuild_missions() -> void:
 	title.text = "在外面"
 	_missions.add_child(title)
 	for m in Game.missions:
-		var what := "讨伐" if String(m["kind"]) == "boss" else String(m["gig"]["name"])
+		var what := ""
+		match String(m["kind"]):
+			"boss":
+				what = "讨伐"
+			"train":
+				what = "训练「%s」" % Game.STAT_NAMES.get(String(m["stat"]), String(m["stat"]))
+			"gig":
+				what = String(m["gig"]["name"])
 		var line := UIStyle.label(12, Color(0.75, 0.92, 1.0))
 		line.text = "%s · %s · 剩 %d 小时" % [Game.team_names(m["rids"]), what, Game.hours_left(int(m["left"]))]
 		_missions.add_child(line)

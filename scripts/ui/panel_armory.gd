@@ -8,9 +8,10 @@ var _sig := ""
 var _body: VBoxContainer
 
 func _ready() -> void:
-	var sc := ScrollContainer.new()
+	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var sc := UIStyle.fill_scroll()
 	sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(sc)
 	_body = UIStyle.vbox(8)
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL

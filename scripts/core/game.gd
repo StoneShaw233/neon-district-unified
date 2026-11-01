@@ -57,6 +57,29 @@ const RESEARCH_SERVER_SPEED := 0.2
 ## 周目与年度大赏（阶段 12）：1 年 = 12 游戏日，15 年（180 天）结算周目。
 const YEAR_DAYS := 12
 const CYCLE_DAYS := 15 * 12
+## 压力与后果（阶段 A）：连续不满 3 天搬走；破产每天扣声望、第 3 天抵押建筑；
+## 每 4 天检查一次口碑迁入（满意度 ≥60 且声望 ≥300）。
+const UNHAPPY_LEAVE := 3
+const BROKE_REP_PENALTY := 30
+const BROKE_SELL_DAYS := 3
+const IMMIGRATION_DAYS := 4
+const IMMIGRATION_REP := 300
+## 城市扩张系统（阶段 D）：地价 + 城区投资。
+## 地价：基础 100，道路 +8、建筑 +5~+11、装饰再 +6、废墟 -12（半径 2 递减），钳制 20~240。
+## 地价倍率：0.85 ~ 1.35，直接乘进建筑收入 → 后期布局有优化空间。
+## 城区：16×12 格一块，最大地图 4×4 = 16 个城区；投资 1 级 → 区内收入 +6%、需求衰减 -4%，最高 3 级。
+const LAND_BASE := 100
+const LAND_MIN := 20
+const LAND_MAX := 240
+const DISTRICT_W := 16
+const DISTRICT_H := 12
+const DISTRICT_COLS := 4
+const DISTRICT_ROWS := 4
+const DISTRICT_MAX_LEVEL := 3
+const DISTRICT_UPGRADE_COST := 800
+const DISTRICT_BUILDINGS_PER_LEVEL := 4
+const DISTRICT_INCOME_PER_LEVEL := 0.06
+const DISTRICT_DECAY_PER_LEVEL := 0.04
 ## 意见气泡文案（阶段 12）。
 const NEED_TEXT := {"hunger": "饿坏了", "fun": "闷得慌", "health": "要看病", "cyberware": "义体失修"}
 const NEED_FAC_TEXT := {"hunger": "街上没吃的", "fun": "没地方玩", "health": "缺诊所", "cyberware": "缺义体店"}
@@ -212,6 +235,8 @@ var tick: int = 0
 var speed: int = 0
 var at_menu := true
 var session_started := false
+var _pause_reasons: Dictionary = {}
+var _pause_speed := 0
 var intro_warning := false
 var buildings: Array = []
 var residents: Array = []
@@ -242,6 +267,18 @@ var _combo_flags: Dictionary = {}
 var _combo_members: Dictionary = {}
 var _intro_boss_spawned := false
 var _low_sat_day := 0
+## 压力系统：破产连续天数（连续 3 天没钱 → 抵押最便宜的建筑）。
+var _broke_days := 0
+## 新手引导：已完成的目标 id（引导链路按 data/tutorial.json 顺序推进）。
+var _tutorial_done: Dictionary = {}
+## 成就统计（阶段 C）：累计收入 / 清理废墟 / 安装义体次数 + 已解锁成就。
+var lifetime_income: int = 0
+var ruins_cleared: int = 0
+var implants_installed: int = 0
+var _ach_done: Dictionary = {}
+## 城市扩张系统（阶段 D）：星级定土地上限，玩家花钱征地 → 新格是废墟 → 清完才能盖楼。
+var expansions: int = 0
+var _announced_pending := Vector2i.ZERO
 
 func _ready() -> void:
 	rng.seed = 20770531
@@ -279,15 +316,30 @@ func clock_text() -> String:
 	return "%s 第%d天 %02d:00" % [PERIOD_ICONS[period()], day(), hour_of_day()]
 
 func set_speed(s: int) -> void:
-	speed = clampi(s, 0, 3)
+	speed = 0 if has_modal_pause() else clampi(s, 0, 3)
 	EventBus.speed_changed.emit(speed)
+
+func has_modal_pause() -> bool:
+	return not _pause_reasons.is_empty()
+
+func pause_for(reason: String) -> void:
+	if _pause_reasons.is_empty():
+		_pause_speed = speed
+	_pause_reasons[reason] = true
+	set_speed(0)
+
+func resume_from(reason: String) -> void:
+	if not _pause_reasons.has(reason):
+		return
+	_pause_reasons.erase(reason)
+	set_speed(_pause_speed if _pause_reasons.is_empty() else 0)
 
 func _process(delta: float) -> void:
 	if speed <= 0:
 		return
 	_accum += delta * TPS * float(speed)
 	var guard := 0
-	while _accum >= 1.0 and guard < 64:
+	while speed > 0 and _accum >= 1.0 and guard < 64:
 		_accum -= 1.0
 		_tick()
 		guard += 1
@@ -301,6 +353,8 @@ func _tick() -> void:
 	_tick_research()
 	if tick % 15 == 0:
 		_refresh_complaints()
+		_check_tutorial()
+		_check_achievements()
 	# 创伤小队：每游戏小时治好伤员。
 	if tick % TICKS_PER_HOUR == 0:
 		_trauma_tick()
@@ -317,6 +371,10 @@ func _on_period() -> void:
 	var p := period()
 	if p == 1:
 		_tick_implant_durability()
+		# 压力系统：不满会搬走 · 破产有后果 · 口碑带来迁入。
+		_morning_mood()
+		_check_bankruptcy()
+		_natural_immigration()
 		if gigs_blocked():
 			EventBus.notice.emit("数据风暴还没停，今天没有新委托")
 		else:
@@ -335,7 +393,7 @@ func _on_period() -> void:
 		# 周目结算（阶段 12）：第 15 年（180 天）早晨触发一次。
 		if day() >= CYCLE_DAYS and not _cycle_done:
 			_cycle_done = true
-			set_speed(0)
+			pause_for("cycle")
 			EventBus.cycle_ready.emit()
 		save_slot(true)
 		EventBus.notice.emit("已自动存档")
@@ -521,22 +579,13 @@ func _target_unlock() -> Vector2i:
 			h += 4
 	return Vector2i(mini(MAX_GW, w), mini(MAX_GH, h))
 
-## 升星时扩张：新解锁的格子全部是废墟。
+## 升星不再自动占地：只提示"可以征地了"，真正占地由玩家花钱扩张（expand_land）。
 func _update_unlock_rect() -> void:
-	var t := _target_unlock()
-	if t.x <= unlocked_w and t.y <= unlocked_h:
+	var p := pending_land()
+	if p.x <= _announced_pending.x and p.y <= _announced_pending.y:
 		return
-	var old_w := unlocked_w
-	var old_h := unlocked_h
-	unlocked_w = t.x
-	unlocked_h = t.y
-	for y in unlocked_h:
-		for x in unlocked_w:
-			if x < old_w and y < old_h:
-				continue
-			ruins[Vector2i(x, y)] = true
-	_rebuild_walk_grid()
-	EventBus.notice.emit("街区扩张了 · 新地块是废墟，€%d/格清理" % RUIN_CLEAR_COST)
+	_announced_pending = p
+	EventBus.notice.emit("声望提升：可征地 %d 列 / %d 行（在「扩张」页花钱征地）" % [p.x, p.y])
 
 func is_ruin(cell: Vector2i) -> bool:
 	return ruins.has(cell)
@@ -549,6 +598,7 @@ func clear_ruin(cell: Vector2i) -> bool:
 		return false
 	ruins.erase(cell)
 	astar.set_point_solid(cell, false)
+	ruins_cleared += 1
 	add_money(-RUIN_CLEAR_COST)
 	return true
 
@@ -956,7 +1006,7 @@ func _scan_combos() -> void:
 
 ## 组合成员是否全部在场，且按足迹贴邻连通（BFS）。
 ## 同名建筑可能有多栋（如两间面馆），从每个成员各试一次起点，
-## 返回第一个覆盖全部所需 fid 的连通分量的成员索引集；无则返回空字典。
+## 收集每个覆盖全部所需 fid 的连通分量，所有有效街区都享受加成。
 func _combo_members_for(combo: Dictionary) -> Dictionary:
 	var need: Array = combo.get("fids", [])
 	var members: Dictionary = {}
@@ -973,7 +1023,11 @@ func _combo_members_for(combo: Dictionary) -> Dictionary:
 	for fid in need:
 		for i in members[fid]:
 			all_idx.append(int(i))
+	var visited := {}
+	var active_members := {}
 	for start in all_idx:
+		if visited.has(start):
+			continue
 		var seen := {}
 		var queue: Array = [int(start)]
 		seen[int(start)] = true
@@ -987,14 +1041,15 @@ func _combo_members_for(combo: Dictionary) -> Dictionary:
 					queue.append(j)
 		var covered := {}
 		for j in seen.keys():
+			visited[j] = true
 			covered[String(buildings[j]["fid"])] = true
 		var all_covered := true
 		for fid in need:
 			if not covered.has(fid):
 				all_covered = false
 		if all_covered:
-			return seen
-	return {}
+			active_members.merge(seen)
+	return active_members
 
 func _combo_active(combo: Dictionary) -> bool:
 	return not _combo_members_for(combo).is_empty()
@@ -1022,7 +1077,7 @@ func _discover(id: String, title: String) -> void:
 		return
 	combos_found[id] = true
 	EventBus.notice.emit("发现相性「%s」！这几栋贴在一起的店收入更高" % title)
-	# 首次发现的相性出报纸（阶段 12），不打断节奏、只做提示。
+	# 首次发现出报纸，由 HUD 排队展示并暂停。
 	EventBus.news_paper.emit("发现相性「%s」" % title, "已收录进相性辞典")
 
 func combo_mult_for(idx: int) -> float:
@@ -1122,7 +1177,7 @@ func load_slot(quiet: bool = false) -> bool:
 
 func new_game() -> void:
 	_reset_play()
-	# 开局城镇 24 栋（阶段 10）：临时注资放置，不扣起始 €5000。
+	# 起始布局由 start_town.json 配置；当前为空地开局，保留建造教学。
 	money = 100000
 	_setup_start_town()
 	money = 5000
@@ -1144,7 +1199,7 @@ func to_state() -> Dictionary:
 	for r in residents:
 		people.append(_resident_state(r))
 	return {
-		"v": 1,
+		"v": _Save.CURRENT_VERSION,
 		"money": money,
 		"rep": rep,
 		"star": star,
@@ -1173,6 +1228,13 @@ func to_state() -> Dictionary:
 		"unlocked_h": unlocked_h,
 		"t5_gigs_done": t5_gigs_done,
 		"cycle_done": _cycle_done,
+		"broke_days": _broke_days,
+		"tutorial": _tutorial_done.duplicate(),
+		"lifetime_income": lifetime_income,
+		"ruins_cleared": ruins_cleared,
+		"implants_installed": implants_installed,
+		"achievements": _ach_done.duplicate(),
+		"expansions": expansions,
 		"boss_kinds": boss_kinds_killed.duplicate(),
 		"ruins": ruins.keys().map(func(c: Vector2i) -> Array: return [c.x, c.y]),
 		"roads": roads.keys().map(func(c: Vector2i) -> Array: return [c.x, c.y]),
@@ -1221,6 +1283,18 @@ func from_state(data: Dictionary) -> void:
 	unlocked_h = clampi(int(data.get("unlocked_h", GH)), GH, MAX_GH)
 	t5_gigs_done = int(data.get("t5_gigs_done", 0))
 	_cycle_done = bool(data.get("cycle_done", false))
+	_broke_days = int(data.get("broke_days", 0))
+	_tutorial_done.clear()
+	for gid in data.get("tutorial", {}).keys():
+		_tutorial_done[String(gid)] = true
+	lifetime_income = int(data.get("lifetime_income", 0))
+	ruins_cleared = int(data.get("ruins_cleared", 0))
+	implants_installed = int(data.get("implants_installed", 0))
+	_ach_done.clear()
+	for aid in data.get("achievements", {}).keys():
+		_ach_done[String(aid)] = true
+	expansions = int(data.get("expansions", 0))
+	_announced_pending = Vector2i.ZERO
 	for bk in data.get("boss_kinds", {}).keys():
 		boss_kinds_killed[String(bk)] = true
 	for raw_c in data.get("ruins", []):
@@ -1254,6 +1328,9 @@ func from_state(data: Dictionary) -> void:
 	_emit_world()
 
 func _reset_play() -> void:
+	_pause_reasons.clear()
+	_pause_speed = 0
+	EventBus.session_reset.emit()
 	buildings.clear()
 	residents.clear()
 	gig_board.clear()
@@ -1291,6 +1368,14 @@ func _reset_play() -> void:
 	_next_gig_uid = 1
 	_intro_boss_spawned = false
 	_low_sat_day = 0
+	_broke_days = 0
+	_tutorial_done.clear()
+	lifetime_income = 0
+	ruins_cleared = 0
+	implants_installed = 0
+	_ach_done.clear()
+	expansions = 0
+	_announced_pending = Vector2i.ZERO
 	_accum = 0.0
 	_region_dirty = true
 	_rebuild_walk_grid()
@@ -1347,6 +1432,7 @@ func _resident_state(r) -> Dictionary:
 		"weapon_id": String(r.weapon_id),
 		"implants": r.implants.duplicate(true),
 		"boss_acc": int(r.boss_acc),
+		"unhappy_days": int(r.unhappy_days),
 	}
 
 func _resident_from(d: Dictionary):
@@ -1390,6 +1476,7 @@ func _resident_from(d: Dictionary):
 		if rec is Dictionary:
 			r.implants[String(slot)] = {"id": String(rec.get("id", "")), "dur": int(rec.get("dur", 0))}
 	r.boss_acc = int(d.get("boss_acc", 0))
+	r.unhappy_days = int(d.get("unhappy_days", 0))
 	_refresh_passive_state(r)
 	return r
 
@@ -1397,6 +1484,8 @@ func _resident_from(d: Dictionary):
 
 func add_money(v: int) -> void:
 	money += v
+	if v > 0:
+		lifetime_income += v
 	EventBus.money_changed.emit(money)
 
 func add_rep(v: int) -> void:
@@ -1611,8 +1700,13 @@ func resident_path(from: Vector2i, to: Vector2i) -> Array:
 	return astar.get_id_path(from, to)
 
 func approach_cell(idx: int, from: Vector2i) -> Vector2i:
+	var route := approach_path(idx, from)
+	return Vector2i(route[-1]) if not route.is_empty() else Vector2i(-1, -1)
+
+## 按实际可达路径选择入口；直线最近的入口可能隔着一堵建筑墙。
+func approach_path(idx: int, from: Vector2i) -> Array:
 	if idx < 0 or idx >= buildings.size():
-		return Vector2i(-1, -1)
+		return []
 	var b: Dictionary = buildings[idx]
 	var s := int(b["size"])
 	var cands: Array = []
@@ -1622,16 +1716,14 @@ func approach_cell(idx: int, from: Vector2i) -> Vector2i:
 	for x in range(int(b["gx"]), int(b["gx"]) + s):
 		cands.append(Vector2i(x, int(b["gy"]) - 1))
 		cands.append(Vector2i(x, int(b["gy"]) + s))
-	var best := Vector2i(-1, -1)
-	var best_d := 99999
+	var best_path: Array = []
 	for c: Vector2i in cands:
 		if not is_walkable(c):
 			continue
-		var d: int = absi(c.x - from.x) + absi(c.y - from.y)
-		if d < best_d:
-			best_d = d
-			best = c
-	return best
+		var route := resident_path(from, c)
+		if not route.is_empty() and (best_path.is_empty() or route.size() < best_path.size()):
+			best_path = route
+	return best_path
 
 func dist_to_building(from: Vector2i, idx: int) -> int:
 	var b: Dictionary = buildings[idx]
@@ -1806,6 +1898,7 @@ func install_implant(rid: int, wid: String) -> bool:
 	var cw: Dictionary = ConfigDB.cyberware[wid]
 	warehouse[wid] = int(warehouse.get(wid, 0)) - 1
 	r.implants[String(cw["slot"])] = {"id": wid, "dur": int(cw["dura"])}
+	implants_installed += 1
 	EventBus.notice.emit("%s 安装了「%s」（%s）" % [
 		String(r.rname), String(cw["name"]), String(cw["slot"])])
 	return true
@@ -1895,7 +1988,7 @@ func use_stim(rid: int, stat: String) -> bool:
 
 ## 自动化自检（阶段 2）。命令行：godot --headless --path . -- --selftest
 ## 断言失败打印 STAGE2 FAIL 并返回；全部通过打印 STAGE2 PASS。
-func selftest_stage2() -> void:
+func selftest_stage2() -> int:
 	var fails := 0
 	if ConfigDB.job_list.size() != 16:
 		print("STAGE2 FAIL: job_list=%d (want 16)" % ConfigDB.job_list.size())
@@ -1903,7 +1996,7 @@ func selftest_stage2() -> void:
 	if residents.is_empty():
 		print("STAGE2 FAIL: no residents")
 		fails += 1
-		return
+		return maxi(1, fails)
 	var r = residents[0]
 	_grant_xp(r, 99999)
 	if int(r.level) < MASTERY_LEVEL or int(r.level) > MAX_RESIDENT_LEVEL:
@@ -1937,9 +2030,10 @@ func selftest_stage2() -> void:
 			ConfigDB.job_list.size(), int(r2.level), str(r2.mastered)])
 	else:
 		print("STAGE2 FAIL: %d 项失败" % fails)
+	return fails
 
 ## 自动化自检（阶段 11）：委托 25 条、id 不重复、五大类都有 1 星入门委托。
-func selftest_stage11() -> void:
+func selftest_stage11() -> int:
 	var fails := 0
 	if ConfigDB.gig_templates.size() != 25:
 		print("STAGE11 FAIL: gigs=%d (want 25)" % ConfigDB.gig_templates.size())
@@ -1963,9 +2057,10 @@ func selftest_stage11() -> void:
 		print("STAGE11 PASS: gigs=%d 五大类 1 星齐全" % ConfigDB.gig_templates.size())
 	else:
 		print("STAGE11 FAIL: %d 项失败" % fails)
+	return fails
 
 ## 自动化自检（阶段 4）：武器购买、装备/卸下、战力加成、存档往返。
-func selftest_stage4() -> void:
+func selftest_stage4() -> int:
 	var fails := 0
 	if ConfigDB.weapon_list.size() != 11:
 		print("STAGE4 FAIL: weapons=%d (want 11)" % ConfigDB.weapon_list.size())
@@ -2002,9 +2097,10 @@ func selftest_stage4() -> void:
 		print("STAGE4 PASS: weapons=%d 装备/卸下/存档往返正常" % ConfigDB.weapon_list.size())
 	else:
 		print("STAGE4 FAIL: %d 项失败" % fails)
+	return fails
 
 ## 自动化自检（阶段 5）：义体购买/安装/耐久/维护、垃圾赠礼、强化剂、掉落、存档。
-func selftest_stage5() -> void:
+func selftest_stage5() -> int:
 	var fails := 0
 	if ConfigDB.cyberware_list.size() != 12:
 		print("STAGE5 FAIL: cyberware=%d (want 12)" % ConfigDB.cyberware_list.size())
@@ -2072,9 +2168,10 @@ func selftest_stage5() -> void:
 		print("STAGE5 PASS: cyberware=12 安装/维护/赠礼/强化剂/掉落/存档正常")
 	else:
 		print("STAGE5 FAIL: %d 项失败" % fails)
+	return fails
 
 ## 自动化自检（阶段 7）：训练场地门槛、费用、离城、格斗笼加成、结算。
-func selftest_stage7() -> void:
+func selftest_stage7() -> int:
 	var fails := 0
 	var r = residents[0]
 	# 开局城镇已有酒吧/黑客巢穴，所以只用「体质/反应」验证无建筑时的拒绝
@@ -2119,9 +2216,10 @@ func selftest_stage7() -> void:
 		print("STAGE7 PASS: 场地门槛/费用/离城/格斗笼+3/结算/存档正常")
 	else:
 		print("STAGE7 FAIL: %d 项失败" % fails)
+	return fails
 
 ## 自动化自检（阶段 8）：相性数据驱动/贴邻激活/发现/收入倍率、区域职业加成、全局效果、存档。
-func selftest_stage8() -> void:
+func selftest_stage8() -> int:
 	var fails := 0
 	if ConfigDB.combos.size() != 5:
 		print("STAGE8 FAIL: combos=%d (want 5)" % ConfigDB.combos.size())
@@ -2174,9 +2272,10 @@ func selftest_stage8() -> void:
 		print("STAGE8 PASS: 相性读表/贴邻激活/发现/倍率 + 区域职业加成/全局效果/存档正常")
 	else:
 		print("STAGE8 FAIL: %d 项失败" % fails)
+	return fails
 
 ## 自动化自检（阶段 9）：解锁矩形/扩张废墟/清理/道路与酸雨/拆楼成废墟/存档。
-func selftest_stage9() -> void:
+func selftest_stage9() -> int:
 	var fails := 0
 	if unlocked_w != 20 or unlocked_h != 15:
 		print("STAGE9 FAIL: start unlock %dx%d" % [unlocked_w, unlocked_h])
@@ -2186,8 +2285,19 @@ func selftest_stage9() -> void:
 		fails += 1
 	star = 2
 	_update_unlock_rect()
-	if unlocked_w != 24 or not ruins.has(Vector2i(20, 0)) or is_walkable(Vector2i(20, 0)):
-		print("STAGE9 FAIL: expansion ruins w=%d" % unlocked_w)
+	# 阶段 D 起：升星只提高土地上限，实际占地要花钱征地（expand_land）。
+	if unlocked_w != 20 or pending_land().x != 4:
+		print("STAGE9 FAIL: 上限/待征 w=%d pending=%d" % [unlocked_w, pending_land().x])
+		fails += 1
+	add_money(5000)
+	if not expand_land("x") or unlocked_w != 22:
+		print("STAGE9 FAIL: 首次征地 w=%d" % unlocked_w)
+		fails += 1
+	if not expand_land("x") or unlocked_w != 24:
+		print("STAGE9 FAIL: 二次征地 w=%d" % unlocked_w)
+		fails += 1
+	if not ruins.has(Vector2i(20, 0)) or is_walkable(Vector2i(20, 0)):
+		print("STAGE9 FAIL: 新地块应为废墟")
 		fails += 1
 	if not clear_ruin(Vector2i(20, 0)) or ruins.has(Vector2i(20, 0)) or not is_walkable(Vector2i(20, 0)):
 		print("STAGE9 FAIL: clear ruin")
@@ -2231,9 +2341,10 @@ func selftest_stage9() -> void:
 		print("STAGE9 PASS: 解锁矩形/扩张/废墟清理/道路与酸雨/拆楼废墟/存档正常")
 	else:
 		print("STAGE9 FAIL: %d 项失败" % fails)
+	return fails
 
 ## 自动化自检（阶段 10）：星级 6-10 门槛/人数上限/开局城镇/满级与精通/存档。
-func selftest_stage10() -> void:
+func selftest_stage10() -> int:
 	var fails := 0
 	if STAR_REQS.size() != 9 or MAX_STAR != 10 or STAR_TITLES.size() != 11:
 		print("STAGE10 FAIL: star table size")
@@ -2297,9 +2408,10 @@ func selftest_stage10() -> void:
 		print("STAGE10 PASS: 星级6-10/人数上限/开局城镇/满级精通/存档正常")
 	else:
 		print("STAGE10 FAIL: %d 项失败" % fails)
+	return fails
 
 ## 自动化自检（阶段 12）：意见气泡/年度大赏/周目保留/存档。
-func selftest_stage12() -> void:
+func selftest_stage12() -> int:
 	var fails := 0
 	# 意见气泡：需求低 → 短句。
 	var r0 = residents[0]
@@ -2355,9 +2467,10 @@ func selftest_stage12() -> void:
 		print("STAGE12 PASS: 意见气泡/年度大赏/周目保留/存档正常")
 	else:
 		print("STAGE12 FAIL: %d 项失败" % fails)
+	return fails
 
 ## 自动化自检（建筑效果收尾）：12 栋未实装设施的效果 + 武器店三档门槛。
-func selftest_buildings() -> void:
+func selftest_buildings() -> int:
 	var fails := 0
 	# 把 12 栋临时标成实装（仅测试进程内），否则 can_build 锁 99 星。
 	var ids12 := ["smuggle_tunnel", "weapon_shop", "black_market", "underground_armory",
@@ -2486,9 +2599,312 @@ func selftest_buildings() -> void:
 		print("BUILDINGS PASS: 12 栋效果 + 武器店三档门槛正常")
 	else:
 		print("BUILDINGS FAIL: %d 项失败" % fails)
+	return fails
 
-## 自动化自检（阶段 6）：研究槽/前置/加速/完成解锁，黑客工作台回收与兑换，存档。
-func selftest_stage6() -> void:
+## 自动化自检（压力与后果）：不满搬走 / 破产抵押 / 口碑迁入 / 存档。
+func selftest_adverse() -> int:
+	var fails := 0
+	# 1) 长期不满 → 搬走（只让 0 号居民不满，其余保持满意）。
+	new_game()
+	tick = 6 * TICKS_PER_DAY
+	for i in residents.size():
+		var rr = residents[i]
+		for k in rr.needs.keys():
+			rr.needs[k] = 10.0 if i == 0 else 90.0
+	var rid0 := int(residents[0].id)
+	var pop0 := residents.size()
+	_morning_mood()
+	if residents.size() != pop0:
+		print("STAGE_A FAIL: 第 1 天不应有人走 (pop=%d)" % residents.size())
+		fails += 1
+	var target = resident_by_id(rid0)
+	if target == null or int(target.unhappy_days) != 1:
+		print("STAGE_A FAIL: 不满计数 = %s" % ("null" if target == null else str(int(target.unhappy_days))))
+		fails += 1
+	_morning_mood()
+	_morning_mood()
+	if resident_by_id(rid0) != null or residents.size() != pop0 - 1:
+		print("STAGE_A FAIL: 满 3 天应搬走 (pop=%d)" % residents.size())
+		fails += 1
+	# 满意度回升要清零计数。
+	var r1 = residents[0]
+	for k in r1.needs.keys():
+		r1.needs[k] = 95.0
+	_morning_mood()
+	if int(r1.unhappy_days) != 0:
+		print("STAGE_A FAIL: 满意后计数未清零")
+		fails += 1
+	# 2) 破产：第 1 天扣声望，第 3 天抵押最便宜的建筑。
+	new_game()
+	if not build("neon_noodle", 2, 2):
+		print("STAGE_A FAIL: 建面馆失败")
+		fails += 1
+	rep = 500
+	money = 0
+	var b_before := buildings.size()
+	_check_bankruptcy()
+	if rep != 500 - BROKE_REP_PENALTY or buildings.size() != b_before or _broke_days != 1:
+		print("STAGE_A FAIL: 破产第 1 天 rep=%d b=%d" % [rep, buildings.size()])
+		fails += 1
+	_check_bankruptcy()
+	_check_bankruptcy()
+	if buildings.size() != b_before - 1 or money <= 0 or _broke_days != 0:
+		print("STAGE_A FAIL: 抵押未生效 b=%d money=%d" % [buildings.size(), money])
+		fails += 1
+	# 3) 口碑迁入：满意度 ≥60 且声望足够，每 4 天来人。
+	# 注意 day() = tick / TICKS_PER_DAY + 1，所以第 4 天对应 tick = 3 × 480。
+	new_game()
+	star = 3
+	rep = 1000
+	for rr in residents:
+		for k in rr.needs.keys():
+			rr.needs[k] = 95.0
+	tick = 3 * TICKS_PER_DAY
+	if day() % IMMIGRATION_DAYS != 0:
+		print("STAGE_A FAIL: 测试日设置错误 day=%d" % day())
+		fails += 1
+	var pop_before := residents.size()
+	_natural_immigration()
+	if residents.size() != pop_before + 1:
+		print("STAGE_A FAIL: 迁入 pop=%d day=%d" % [residents.size(), day()])
+		fails += 1
+	# 满意度太低就不来人。
+	new_game()
+	star = 3
+	rep = 1000
+	for rr in residents:
+		for k in rr.needs.keys():
+			rr.needs[k] = 20.0
+	tick = 3 * TICKS_PER_DAY
+	var pop_low := residents.size()
+	_natural_immigration()
+	if residents.size() != pop_low:
+		print("STAGE_A FAIL: 低满意不该迁入")
+		fails += 1
+	# 4) 存档往返：不满天数与破产天数。
+	residents[0].unhappy_days = 2
+	_broke_days = 1
+	var state := to_state()
+	from_state(state)
+	if int(residents[0].unhappy_days) != 2 or _broke_days != 1:
+		print("STAGE_A FAIL: 存档往返 unhappy=%d broke=%d" % [int(residents[0].unhappy_days), _broke_days])
+		fails += 1
+	if fails == 0:
+		print("STAGE_A PASS: 不满搬走/清零/破产抵押/口碑迁入/存档正常")
+	else:
+		print("STAGE_A FAIL: %d 项失败" % fails)
+	return fails
+
+## 自动化自检（新手引导）：目标链顺序推进 / 连锁完成 / 存档。
+func selftest_tutorial() -> int:
+	var fails := 0
+	new_game()
+	if ConfigDB.tutorial_steps.size() < 5:
+		print("STAGE_B FAIL: 目标表只有 %d 条" % ConfigDB.tutorial_steps.size())
+		fails += 1
+	var first: Dictionary = current_goal()
+	if String(first.get("id", "")) != "build1":
+		print("STAGE_B FAIL: 首个目标 = %s" % String(first.get("id", "")))
+		fails += 1
+	# 建 1 栋 → 第一个目标完成，指向下一个。
+	if not build("neon_noodle", 2, 2):
+		print("STAGE_B FAIL: 建造失败")
+		fails += 1
+	_check_tutorial()
+	if not _tutorial_done.has("build1"):
+		print("STAGE_B FAIL: build1 未完成")
+		fails += 1
+	if String(current_goal().get("id", "")) == "build1":
+		print("STAGE_B FAIL: 目标未推进")
+		fails += 1
+	# 消费一次 → earn 完成。
+	var bi := index_of_bid(bid_at(Vector2i(2, 2)))
+	payout(residents[0], bi)
+	_check_tutorial()
+	if not _tutorial_done.has("earn"):
+		print("STAGE_B FAIL: earn 未完成")
+		fails += 1
+	# 一口气建到 3 栋 → build3 完成（连锁检查）。
+	build("neon_bar", 4, 2)
+	build("neon_bar", 6, 2)
+	_check_tutorial()
+	if not _tutorial_done.has("build3"):
+		print("STAGE_B FAIL: build3 未完成")
+		fails += 1
+	# 相性：面馆 + 酒吧贴邻已激活 → combo 完成。
+	_check_tutorial()
+	if not _tutorial_done.has("combo"):
+		print("STAGE_B FAIL: combo 未完成（相性=%d）" % combos_found.size())
+		fails += 1
+	# 进度统计与存档往返。
+	var prog := goal_progress()
+	if prog.x != _tutorial_done.size() or prog.y != ConfigDB.tutorial_steps.size():
+		print("STAGE_B FAIL: 进度 %s" % str(prog))
+		fails += 1
+	var state := to_state()
+	var done_n := _tutorial_done.size()
+	from_state(state)
+	if _tutorial_done.size() != done_n or not _tutorial_done.has("combo"):
+		print("STAGE_B FAIL: 存档往返 done=%d" % _tutorial_done.size())
+		fails += 1
+	if fails == 0:
+		print("STAGE_B PASS: 目标链顺序推进/连锁/进度/存档正常（%d 步）" % ConfigDB.tutorial_steps.size())
+	else:
+		print("STAGE_B FAIL: %d 项失败" % fails)
+	return fails
+
+## 自动化自检（成就与统计）：解锁判定/奖励发放/进度/存档。
+func selftest_achievements() -> int:
+	var fails := 0
+	new_game()
+	if ConfigDB.achievements.size() < 10:
+		print("STAGE_C FAIL: 成就表只有 %d 条" % ConfigDB.achievements.size())
+		fails += 1
+	# 累计收入成就：给钱 → 检查解锁 + 奖励到账。
+	var a_first := _find_ach("first_money")
+	if a_first.is_empty():
+		print("STAGE_C FAIL: 找不到 first_money")
+		fails += 1
+	else:
+		var need := int(a_first["n"])
+		lifetime_income = need
+		var m0 := money
+		var rep0 := rep
+		_check_achievements()
+		if not achievement_unlocked("first_money"):
+			print("STAGE_C FAIL: 累计收入成就未解锁")
+			fails += 1
+		if money != m0 + int(a_first["money"]) or rep != rep0 + int(a_first["rep"]):
+			print("STAGE_C FAIL: 成就奖励未发放 money=%d rep=%d" % [money, rep])
+			fails += 1
+	# 建筑成就与进度显示。
+	if not build("neon_noodle", 2, 2):
+		print("STAGE_C FAIL: 建造失败")
+		fails += 1
+	var a_boom := _find_ach("boom_town")
+	if not a_boom.is_empty():
+		var pr: Vector2 = achievement_progress(a_boom)
+		if pr.x != 1.0 or pr.y != float(int(a_boom["n"])):
+			print("STAGE_C FAIL: 进度 %s" % str(pr))
+			fails += 1
+	# 废墟清理计数：扩一块地清一格。
+	var unf := Vector2i(unlocked_w, 0)
+	tick = 0
+	# 直接制造一格废墟来测计数（避免依赖升星）。
+	ruins[Vector2i(0, 0)] = true
+	if clear_ruin(Vector2i(0, 0)):
+		if ruins_cleared != 1:
+			print("STAGE_C FAIL: 废墟计数 = %d" % ruins_cleared)
+			fails += 1
+	else:
+		print("STAGE_C FAIL: clear_ruin 失败")
+		fails += 1
+	# 义体安装计数。
+	warehouse["dermal_weave"] = 1
+	if ConfigDB.cyberware.has("dermal_weave"):
+		install_implant(int(residents[0].id), "dermal_weave")
+		if implants_installed != 1:
+			print("STAGE_C FAIL: 义体计数 = %d" % implants_installed)
+			fails += 1
+	# 存档往返：计数器与成就。
+	lifetime_income = 4200
+	var done_n := achievement_unlocked_count()
+	var state := to_state()
+	ruins_cleared = 0
+	_ach_done.clear()
+	from_state(state)
+	if lifetime_income != 4200 or ruins_cleared != 1 or achievement_unlocked_count() != done_n:
+		print("STAGE_C FAIL: 存档往返 income=%d ruins=%d ach=%d/%d" % [
+			lifetime_income, ruins_cleared, achievement_unlocked_count(), done_n])
+		fails += 1
+	if fails == 0:
+		print("STAGE_C PASS: 成就解锁/奖励/进度/计数器/存档正常（%d 条成就）" % ConfigDB.achievements.size())
+	else:
+		print("STAGE_C FAIL: %d 项失败" % fails)
+	return fails
+
+## 自动化自检（城市扩张）：土地上限/征地/废墟产出/清理/价格递增/存档。
+func selftest_expand() -> int:
+	var fails := 0
+	new_game()
+	# 开局 20×15、星级 1 → 上限就是 20×15，没有可征的地。
+	if unlocked_w != GW or unlocked_h != GH:
+		print("STAGE_D FAIL: 开局 %dx%d" % [unlocked_w, unlocked_h])
+		fails += 1
+	if pending_land() != Vector2i.ZERO or can_expand("x"):
+		print("STAGE_D FAIL: 开局不该有可征土地 %s" % str(pending_land()))
+		fails += 1
+	# 升星提高上限（偶数星 +4 列），但不自动占地。
+	star = 2
+	_update_unlock_rect()
+	if unlocked_w != GW or pending_land().x != 4:
+		print("STAGE_D FAIL: 升 2 星后 w=%d 待征=%d" % [unlocked_w, pending_land().x])
+		fails += 1
+	# 征地：花钱、格数变多、新格全是废墟。
+	add_money(20000)
+	var st0: Dictionary = land_stats()
+	var cost := expand_cost()
+	var m0 := money
+	if not expand_land("x"):
+		print("STAGE_D FAIL: 征地失败")
+		fails += 1
+	var st1: Dictionary = land_stats()
+	if unlocked_w != GW + EXPAND_STEP or money != m0 - cost:
+		print("STAGE_D FAIL: 征地结果 w=%d money=%d cost=%d" % [unlocked_w, money, cost])
+		fails += 1
+	if int(st1["unlocked"]) <= int(st0["unlocked"]):
+		print("STAGE_D FAIL: 地块数没变多 %d -> %d" % [int(st0["unlocked"]), int(st1["unlocked"])])
+		fails += 1
+	if not ruins.has(Vector2i(20, 0)) or not ruins.has(Vector2i(21, 14)):
+		print("STAGE_D FAIL: 新格子不是废墟")
+		fails += 1
+	if expand_cost() <= cost:
+		print("STAGE_D FAIL: 征地价格没递增 %d -> %d" % [cost, expand_cost()])
+		fails += 1
+	# 清废墟 → 可建造格变多。
+	var free_before := int(land_stats()["free"])
+	if not clear_ruin(Vector2i(20, 0)):
+		print("STAGE_D FAIL: 清理失败")
+		fails += 1
+	if int(land_stats()["free"]) != free_before + 1:
+		print("STAGE_D FAIL: 清理后可建造格没增加 %d -> %d" % [free_before, int(land_stats()["free"])])
+		fails += 1
+	# 一键清废墟。
+	add_money(100000)
+	var cleared := clear_all_ruins()
+	if cleared <= 0 or not ruins.is_empty():
+		print("STAGE_D FAIL: 一键清理 cleared=%d 剩余=%d" % [cleared, ruins.size()])
+		fails += 1
+	# 征满上限后不能再征。
+	while can_expand("x"):
+		expand_land("x")
+	if expand_step_size("x") != 0 or can_expand("x"):
+		print("STAGE_D FAIL: 征满后还能征（step=%d）" % expand_step_size("x"))
+		fails += 1
+	# 存档往返。
+	var ex := expansions
+	var w_after := unlocked_w
+	var state := to_state()
+	expansions = 0
+	unlocked_w = GW
+	from_state(state)
+	if expansions != ex or unlocked_w != w_after:
+		print("STAGE_D FAIL: 存档往返 expansions=%d w=%d" % [expansions, unlocked_w])
+		fails += 1
+	if fails == 0:
+		print("STAGE_D PASS: 土地上限/征地/废墟产出/清理/价格递增/存档正常")
+	else:
+		print("STAGE_D FAIL: %d 项失败" % fails)
+	return fails
+
+## 自检辅助：按 id 找成就定义。
+func _find_ach(aid: String) -> Dictionary:
+	for a in ConfigDB.achievements:
+		if String(a["id"]) == aid:
+			return a
+	return {}
+
+func selftest_stage6() -> int:
 	var fails := 0
 	if ConfigDB.research_list.size() != 4:
 		print("STAGE6 FAIL: research lines=%d (want 4)" % ConfigDB.research_list.size())
@@ -2541,6 +2957,7 @@ func selftest_stage6() -> void:
 		print("STAGE6 PASS: 研究槽/前置/加速/提前解锁 + 工作台回收兑换/存档正常")
 	else:
 		print("STAGE6 FAIL: %d 项失败" % fails)
+	return fails
 
 func _growth_keys(key: String) -> PackedStringArray:
 	match key:
@@ -2554,14 +2971,316 @@ func _growth_keys(key: String) -> PackedStringArray:
 func _warn_satisfaction() -> void:
 	if residents.is_empty() or _low_sat_day == day():
 		return
-	var s := 0.0
-	for r in residents:
-		s += r.satisfaction()
-	if s / float(residents.size()) < 40.0:
+	if _avg_satisfaction() < 40.0:
 		_low_sat_day = day()
 		EventBus.notice.emit("居民在抱怨，缺吃的、缺玩的，或者该去诊所了")
 
+# ---------------------------------------------------------------- 压力与后果（阶段 A）
+
+## 平均满意度（0–100）。
+func _avg_satisfaction() -> float:
+	if residents.is_empty():
+		return 0.0
+	var s := 0.0
+	for r in residents:
+		s += r.satisfaction()
+	return s / float(residents.size())
+
+## 居民情绪结算：满意度 <35 累加不满天数，≥45 清零；满 3 天搬走。
+## 开局前 5 天是宽限期，别让新玩家还没学会就被搬空。
+func _morning_mood() -> void:
+	if day() <= 5:
+		return
+	var leaving: Array = []
+	for r in residents:
+		if r.state == Resident.State.AWAY:
+			continue
+		var sat: float = r.satisfaction()
+		if sat < 35.0:
+			r.unhappy_days = int(r.unhappy_days) + 1
+		elif sat >= 45.0:
+			r.unhappy_days = 0
+		if int(r.unhappy_days) == UNHAPPY_LEAVE - 1:
+			EventBus.notice.emit("%s 在收拾行李：街区缺吃缺玩，再不改善就要搬走了" % String(r.rname))
+		elif int(r.unhappy_days) >= UNHAPPY_LEAVE:
+			leaving.append(int(r.id))
+	for rid in leaving:
+		var rr = resident_by_id(int(rid))
+		if rr == null or rr.state == Resident.State.AWAY:
+			continue
+		residents.erase(rr)
+		EventBus.notice.emit("%s 搬离了街区（长期不满）· 人口 -1" % String(rr.rname))
+		EventBus.news_paper.emit("有人走了", "%s 收拾行李离开了 · 把吃的玩的补上才留得住人" % String(rr.rname))
+	_refresh_complaints()
+
+## 破产：声望流失，连续 3 天没钱就抵押最便宜的建筑还债。
+func _check_bankruptcy() -> void:
+	if money > 0:
+		_broke_days = 0
+		return
+	_broke_days += 1
+	add_rep(-BROKE_REP_PENALTY)
+	if _broke_days >= BROKE_SELL_DAYS:
+		_broke_days = 0
+		_seize_cheapest_building()
+	else:
+		EventBus.news_paper.emit("资金见底",
+			"声望 -%d · 再 %d 天还不上钱，就得拿建筑抵债" % [BROKE_REP_PENALTY, BROKE_SELL_DAYS - _broke_days])
+
+## 抵押最便宜的建筑（收入最低那栋），返还半价现金。
+func _seize_cheapest_building() -> void:
+	if buildings.is_empty():
+		return
+	var pick := -1
+	var lowest := 1 << 30
+	for i in buildings.size():
+		var inc := int(buildings[i].get("base_income", 0))
+		if inc < lowest:
+			lowest = inc
+			pick = i
+	if pick < 0:
+		return
+	var b: Dictionary = buildings[pick]
+	var refund := maxi(50, int(float(ConfigDB.get_facility(String(b["fid"])).get("cost", 0)) * 0.5))
+	var nm := String(b["name"])
+	remove_bid(int(b["bid"]), false, false)
+	add_money(refund)
+	EventBus.news_paper.emit("抵押「%s」" % nm, "还不上钱只能拿它抵债 · 回收 €%d" % refund)
+
+## 口碑迁入：每 4 天一次，满意度与声望够高就有人主动搬来（补上"做好就有回报"的正循环）。
+func _natural_immigration() -> void:
+	if day() <= 1 or day() % IMMIGRATION_DAYS != 0:
+		return
+	if residents.size() >= resident_cap():
+		return
+	if _avg_satisfaction() < 60.0 or rep < IMMIGRATION_REP:
+		return
+	var before := residents.size()
+	_spawn_residents(1)
+	if residents.size() > before:
+		EventBus.notice.emit("街区口碑传开了，有人主动搬进来（人口 +1）")
+
 # ---------------------------------------------------------------- 委托
+
+# ---------------------------------------------------------------- 新手引导（阶段 B）
+
+## 目标判定值：data/tutorial.json 的 check 字段 → 当前进度。
+func _goal_value(check: String) -> float:
+	match check:
+		"buildings":
+			return float(buildings.size())
+		"visits":
+			var best := 0
+			for b in buildings:
+				best = maxi(best, int(b.get("visits", 0)))
+			return float(best)
+		"combos":
+			return float(combos_found.size())
+		"gigs":
+			return float(gigs_done)
+		"satisfaction":
+			return _avg_satisfaction()
+		"bosses":
+			return float(bosses_killed)
+		"star":
+			return float(star)
+		"residents":
+			return float(residents.size())
+		"expansions":
+			return float(expansions)
+		_:
+			return 0.0
+
+## 当前目标（第一个未完成项）；全部完成返回空字典。
+func current_goal() -> Dictionary:
+	for st in ConfigDB.tutorial_steps:
+		if not _tutorial_done.has(String(st["id"])):
+			return st
+	return {}
+
+## 引导进度（已完成, 总数）。
+func goal_progress() -> Vector2i:
+	return Vector2i(_tutorial_done.size(), ConfigDB.tutorial_steps.size())
+
+## 顺序推进：当前目标达成才继续检查下一个（可连锁，例如一口气建满 3 栋）。
+func _check_tutorial() -> void:
+	var st := current_goal()
+	if st.is_empty():
+		return
+	if _goal_value(String(st.get("check", ""))) >= float(st.get("n", 1)):
+		_tutorial_done[String(st["id"])] = true
+		EventBus.notice.emit("✓ 目标完成：%s" % String(st["text"]))
+		EventBus.goal_changed.emit()
+		_check_tutorial()
+
+# ---------------------------------------------------------------- 成就（阶段 C）
+
+## 成就判定值：data/achievements.json 的 check 字段 → 当前进度。
+func _ach_value(check: String) -> float:
+	match check:
+		"lifetime_income":
+			return float(lifetime_income)
+		"buildings":
+			return float(buildings.size())
+		"combos":
+			return float(combos_found.size())
+		"bosses":
+			return float(bosses_killed)
+		"legends":
+			var n := 0
+			for fid in LEGENDARY_FIDS:
+				if _has_fid(String(fid)):
+					n += 1
+			return float(n)
+		"residents":
+			return float(residents.size())
+		"star":
+			return float(star)
+		"research":
+			return float(research_done.size())
+		"implants":
+			return float(implants_installed)
+		"gigs":
+			return float(gigs_done)
+		"money":
+			return float(money)
+		"maxed":
+			return float(maxed_building_count())
+		"mastery":
+			return float(top_mastery_count())
+		"ruins":
+			return float(ruins_cleared)
+		"expansions":
+			return float(expansions)
+		_:
+			return 0.0
+
+## 成就进度（当前, 目标），给成就页显示用。
+func achievement_progress(a: Dictionary) -> Vector2:
+	var need := maxf(1.0, float(a.get("n", 1)))
+	return Vector2(minf(_ach_value(String(a.get("check", ""))), need), need)
+
+func achievement_unlocked(id: String) -> bool:
+	return _ach_done.has(id)
+
+func achievement_unlocked_count() -> int:
+	return _ach_done.size()
+
+## 全部成就都检查（不像引导那样按顺序）。
+func _check_achievements() -> void:
+	for a in ConfigDB.achievements:
+		var aid := String(a["id"])
+		if _ach_done.has(aid):
+			continue
+		if _ach_value(String(a.get("check", ""))) < float(a.get("n", 1)):
+			continue
+		_ach_done[aid] = true
+		var pay := int(a.get("money", 0))
+		var rp := int(a.get("rep", 0))
+		if pay > 0:
+			add_money(pay)
+		if rp > 0:
+			add_rep(rp)
+		EventBus.achievement_unlocked.emit(aid, String(a["name"]), String(a["desc"]), pay, rp)
+		EventBus.notice.emit("🏆 成就达成「%s」· %s" % [String(a["name"]), String(a["desc"])])
+
+# ---------------------------------------------------------------- 城市扩张：征地（阶段 D）
+
+## 星级决定"土地上限"，但不再自动占地：玩家要在「扩张」页花钱征地，
+## 新征到的格子全是废墟，清完才能盖楼 —— 扩张的产出就是"可放置建筑物的格子变多"。
+const EXPAND_STEP := 2
+const EXPAND_COST_BASE := 1200
+const EXPAND_COST_GROWTH := 1.35
+
+## 土地上限（由星级决定：开局 20×15，偶数星 +4 列、奇数星 +4 行）。
+func land_cap() -> Vector2i:
+	return _target_unlock()
+
+## 还能征多少格（列 / 行）。
+func pending_land() -> Vector2i:
+	var cap := _target_unlock()
+	return Vector2i(maxi(0, cap.x - unlocked_w), maxi(0, cap.y - unlocked_h))
+
+## 下一次征地价格（每征一次涨 35%）。
+func expand_cost() -> int:
+	return int(round(float(EXPAND_COST_BASE) * pow(EXPAND_COST_GROWTH, float(expansions))))
+
+## 本次征地能拿到几格（受上限约束）。
+func expand_step_size(axis: String) -> int:
+	var p := pending_land()
+	return mini(EXPAND_STEP, p.x if axis == "x" else p.y)
+
+func can_expand(axis: String) -> bool:
+	return expand_step_size(axis) > 0 and money >= expand_cost()
+
+## 征地：增加可放置格数（新格子是废墟，需清理）。
+func expand_land(axis: String) -> bool:
+	var step := expand_step_size(axis)
+	if step <= 0 or money < expand_cost():
+		return false
+	var cost := expand_cost()
+	var old_w := unlocked_w
+	var old_h := unlocked_h
+	if axis == "x":
+		unlocked_w = mini(MAX_GW, unlocked_w + step)
+	else:
+		unlocked_h = mini(MAX_GH, unlocked_h + step)
+	var gained := 0
+	for y in unlocked_h:
+		for x in unlocked_w:
+			if x < old_w and y < old_h:
+				continue
+			ruins[Vector2i(x, y)] = true
+			gained += 1
+	_rebuild_walk_grid()
+	_reindex_occupancy()
+	_region_dirty = true
+	_scan_combos()
+	expansions += 1
+	_announced_pending = pending_land()
+	add_money(-cost)
+	EventBus.notice.emit("征得 %d 格土地（%s）· 全是废墟，清完才能盖楼" % [
+		gained, "东扩" if axis == "x" else "北扩"])
+	EventBus.region_changed.emit(expansions)
+	return true
+
+## 土地账本：给「扩张」页显示用。
+func land_stats() -> Dictionary:
+	var free_cells := 0
+	var blockers := 0
+	for y in unlocked_h:
+		for x in unlocked_w:
+			var c := Vector2i(x, y)
+			if bid_at(c) >= 0 or ruins.has(c) or roads.has(c):
+				blockers += 1
+			else:
+				free_cells += 1
+	var cap := _target_unlock()
+	return {
+		"unlocked": unlocked_w * unlocked_h,
+		"free": free_cells,
+		"blockers": blockers,
+		"ruins": ruins.size(),
+		"cap": cap.x * cap.y,
+		"cap_w": cap.x, "cap_h": cap.y,
+		"pending": pending_land(),
+		"expansions": expansions,
+	}
+
+## 一次清完全部废墟（钱够多少清多少），返回清理格数。
+func clear_all_ruins() -> int:
+	if ruins.is_empty() or money < RUIN_CLEAR_COST:
+		return 0
+	var cells: Array = ruins.keys()
+	var cleared := 0
+	for c in cells:
+		if money < RUIN_CLEAR_COST:
+			break
+		if clear_ruin(c):
+			cleared += 1
+	_region_dirty = true
+	_scan_combos()
+	return cleared
 
 func _fill_gigs(target: int) -> void:
 	var pool: Array = []
@@ -3015,7 +3734,7 @@ func _spawn_boss(src: Dictionary, grace_hours: int = BOSS_GRACE_HOURS, intro: bo
 		boss["power"] = int(round(float(base) * rng.randf_range(0.6, 1.5)))
 	if intro:
 		intro_warning = true
-		set_speed(0)
+		pause_for("intro")
 		EventBus.intro_boss.emit(String(boss["name"]), grace_hours, int(boss["power"]))
 	elif kind == "stealth":
 		# 潜行者隐藏倒计时，威胁栏不显示剩余时间。

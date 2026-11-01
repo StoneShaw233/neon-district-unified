@@ -133,6 +133,20 @@ func _draw_ground() -> void:
 			var major := y % 4 == 0
 			draw_line(corner(0.0, float(y)), corner(float(Game.unlocked_w), float(y)),
 				Color(0.30, 0.58, 0.95, 0.30 if major else 0.13), 1.4 if major else 1.0, true)
+	# 扩张提示（阶段 D）：把"还能征的地"用金色斜纹条带标出来，让玩家看得见扩张目标。
+	var pend: Vector2i = Game.pending_land()
+	if pend.x > 0:
+		for y in Game.unlocked_h:
+			var c3 := Vector2i(Game.unlocked_w, y)
+			draw_colored_polygon(cell_diamond(c3), Color(1.0, 0.85, 0.35, 0.28))
+		draw_line(corner(float(Game.unlocked_w), 0.0), corner(float(Game.unlocked_w), float(Game.unlocked_h)),
+			Color(1.0, 0.9, 0.4, 0.8), 2.6, true)
+	if pend.y > 0:
+		for x in Game.unlocked_w:
+			var c4 := Vector2i(x, Game.unlocked_h)
+			draw_colored_polygon(cell_diamond(c4), Color(1.0, 0.85, 0.35, 0.28))
+		draw_line(corner(0.0, float(Game.unlocked_h)), corner(float(Game.unlocked_w), float(Game.unlocked_h)),
+			Color(1.0, 0.9, 0.4, 0.8), 2.6, true)
 	for i in Game.buildings.size():
 		var tier: Dictionary = Game.region_tier_for(i)
 		if int(tier["count"]) < 3:
@@ -414,7 +428,7 @@ func _zoom(factor: float) -> void:
 	camera.zoom = Vector2(z, z)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if Game.at_menu:
+	if Game.at_menu or Game.has_modal_pause():
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton

@@ -12,9 +12,10 @@ var _sig := ""
 var _body: VBoxContainer
 
 func _ready() -> void:
-	var sc := ScrollContainer.new()
+	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var sc := UIStyle.fill_scroll()
 	sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(sc)
 	_body = UIStyle.vbox(8)
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -46,7 +47,8 @@ func _workbench() -> void:
 	_body.add_child(head)
 	head.add_child(UIStyle.chip("赛博垃圾 ×%d" % Game.junk, Color(0.8, 0.7, 0.95)))
 	head.add_child(UIStyle.chip("知识点 %d" % Game.knowledge, Color(0.5, 0.9, 1.0)))
-	var re := UIStyle.make_button("回收垃圾 +%d 知识" % Game.JUNK_KNOWLEDGE, Color(0.6, 0.85, 1.0), Vector2(0, 28))
+	var re := UIStyle.make_button("回收 +%d 知识" % Game.JUNK_KNOWLEDGE, Color(0.6, 0.85, 1.0), Vector2(0, 28))
+	re.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	re.disabled = not Game.can_recycle_junk()
 	re.pressed.connect(func() -> void: Game.recycle_junk())
 	head.add_child(re)
@@ -61,35 +63,30 @@ func _exchange() -> void:
 	_sect("兑换（武器 · 义体 · 强化剂）")
 	var grid := GridContainer.new()
 	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
 	_body.add_child(grid)
 	for w: Dictionary in ConfigDB.weapon_list:
 		var wid := String(w["id"])
 		var cost := Game.knowledge_cost(int(w["price"]))
-		var b := UIStyle.make_button("%s（%d 知识）" % [String(w["name"]), cost], UIStyle.INK, Vector2(0, 26))
-		b.disabled = not Game.can_exchange_weapon(wid)
-		b.pressed.connect(func() -> void:
+		grid.add_child(_ex_btn("%s · %d" % [String(w["name"]), cost], UIStyle.INK, func() -> void:
 			if Game.exchange_weapon(wid):
 				invalidate()
-		)
-		grid.add_child(b)
+		, not Game.can_exchange_weapon(wid)))
 	for cw: Dictionary in ConfigDB.cyberware_list:
 		var wid := String(cw["id"])
 		var cost := Game.knowledge_cost(int(cw["price"]))
-		var b := UIStyle.make_button("义体·%s（%d 知识）" % [String(cw["name"]), cost], Color(0.5, 0.9, 0.72), Vector2(0, 26))
-		b.disabled = not Game.can_exchange_implant(wid)
-		b.pressed.connect(func() -> void:
+		grid.add_child(_ex_btn("义体·%s · %d" % [String(cw["name"]), cost], Color(0.5, 0.9, 0.72), func() -> void:
 			if Game.exchange_implant(wid):
 				invalidate()
-		)
-		grid.add_child(b)
+		, not Game.can_exchange_implant(wid)))
 	for st in ["body", "reflex", "tech", "intelligence", "cool"]:
-		var b := UIStyle.make_button("强化剂·%s（%d 知识）" % [STAT_TEXT[st], Game.KNOWLEDGE_STIM_COST], Color(0.95, 0.75, 0.9), Vector2(0, 26))
-		b.disabled = not Game.can_exchange_stim(st)
-		b.pressed.connect(func() -> void:
-			if Game.exchange_stim(String(st)):
+		var sid := String(st)
+		grid.add_child(_ex_btn("强化剂·%s · %d" % [STAT_TEXT[st], Game.KNOWLEDGE_STIM_COST], Color(0.95, 0.75, 0.9), func() -> void:
+			if Game.exchange_stim(sid):
 				invalidate()
-		)
-		grid.add_child(b)
+		, not Game.can_exchange_stim(sid)))
 
 func _research_lines() -> void:
 	_sect("研究（槽 %d/%d · 秘密服务器加速 ×%.0f%%）" % [
@@ -117,11 +114,18 @@ func _line(rl: Dictionary) -> PanelContainer:
 	var preq_ok: bool = Game._has_fid(preq)
 	var preq_name := String(ConfigDB.get_facility(preq).get("name", preq))
 	var uname := String(ConfigDB.get_facility(String(rl["unlocks"])).get("name", rl["unlocks"]))
-	var sub := UIStyle.label(11, UIStyle.MUTED)
-	sub.text = "€%d · %d 小时 · 前提：%s%s · 解锁：%s（提前 1 星）" % [
-		int(rl["cost"]), int(rl["hours"]), preq_name, "" if preq_ok else "（缺）", uname]
-	col.add_child(sub)
+	var meta := UIStyle.label(11, UIStyle.MUTED)
+	meta.clip_text = true
+	meta.text = "€%d · %d 小时 · 提前 1 星解锁" % [int(rl["cost"]), int(rl["hours"])]
+	col.add_child(meta)
+	# 前提与解锁目标拆成独立短行：中文没有词边界，长句开了自动换行会被硬拆（如「豪/华公寓」）。
+	var unl := UIStyle.label(11, UIStyle.DIM)
+	unl.clip_text = true
+	unl.text = "前提 %s%s · 解锁 %s" % [preq_name, "" if preq_ok else "（缺）", uname]
+	col.add_child(unl)
 	var desc := UIStyle.label(11, UIStyle.DIM)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	desc.text = String(rl.get("desc", ""))
 	col.add_child(desc)
 	if active:
@@ -133,6 +137,23 @@ func _line(rl: Dictionary) -> PanelContainer:
 		var left_h := Game.hours_left(int(rec["left"]))
 		row.add_child(UIStyle.chip("%d 小时" % left_h, Color(0.5, 0.9, 1.0)))
 	else:
+		# 禁用原因提示：槽位/前提/资金，避免按钮变灰但看不出为什么。
+		# 放在左侧文本列而不是按钮旁边：芯片在窄行里会被逐字换行成竖排。
+		var reason := ""
+		if done:
+			reason = ""
+		elif Game.active_research_count() >= Game.research_slots():
+			reason = "槽位已满"
+		elif not preq_ok:
+			reason = "缺前提建筑"
+		elif Game.money < int(rl["cost"]):
+			reason = "钱不够"
+		elif Game._free_tech_residents(1).is_empty():
+			reason = "缺技术系居民"
+		if reason != "":
+			var why := UIStyle.label(11, UIStyle.DANGER)
+			why.text = "· " + reason
+			col.add_child(why)
 		var go := UIStyle.make_button("研究" if not done else "✓", UIStyle.MONEY, Vector2(64, 28))
 		go.disabled = done or not Game.can_start_research(rid)
 		go.pressed.connect(func() -> void:
@@ -142,7 +163,17 @@ func _line(rl: Dictionary) -> PanelContainer:
 		row.add_child(go)
 	return card
 
+func _ex_btn(text: String, accent: Color, on_press: Callable, disabled: bool) -> Button:
+	var b := UIStyle.make_button(text, accent, Vector2(0, 26))
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.clip_text = true
+	b.disabled = disabled
+	b.pressed.connect(on_press)
+	return b
+
 func _sect(text: String) -> void:
 	var l := UIStyle.label(11, UIStyle.DIM)
 	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_child(l)

@@ -20,21 +20,28 @@ func _ready() -> void:
 	# 自动化入口：--autostart 跳过主菜单直接开局（配合 --quit-after 空跑）；
 	# --selftest 开局后跑断言并退出。正式游玩不受影响。
 	var args := OS.get_cmdline_user_args()
-	if "--autostart" in args or "--selftest" in args:
+	if "--selftest" in args:
 		Game.new_game()
-		if "--selftest" in args:
-			Game.selftest_stage2()
-			Game.selftest_stage11()
-			Game.selftest_stage4()
-			Game.selftest_stage5()
-			Game.selftest_stage6()
-			Game.selftest_stage7()
-			Game.selftest_stage8()
-			Game.selftest_stage9()
-			Game.selftest_stage10()
-			Game.selftest_stage12()
-			Game.selftest_buildings()
-			get_tree().quit()
+		var failures := 0
+		for method in ["selftest_stage2", "selftest_stage11", "selftest_stage4", "selftest_stage5", "selftest_stage6", "selftest_stage7", "selftest_stage8", "selftest_stage9", "selftest_stage10", "selftest_stage12", "selftest_buildings", "selftest_adverse", "selftest_tutorial", "selftest_achievements", "selftest_expand"]:
+			failures += int(Game.call(method))
+		print("SELFTEST TOTAL: %d failures" % failures)
+		get_tree().quit(1 if failures > 0 else 0)
+		return
+	if "--integration-test" in args:
+		await get_tree().process_frame
+		var suite = preload("res://tests/integration_test.gd").new()
+		var failures: int = await suite.run(self)
+		get_tree().quit(1 if failures > 0 else 0)
+		return
+	var music = preload("res://scripts/core/music.gd").new()
+	music.name = "Music"
+	add_child(music)
+	if "--autostart" in args:
+		Game.new_game()
+		Game.at_menu = false
+		hud.visible = true
+		Game.set_speed(1)
 		return
 	var menu = preload("res://scripts/ui/main_menu.gd").new()
 	menu.hud = hud

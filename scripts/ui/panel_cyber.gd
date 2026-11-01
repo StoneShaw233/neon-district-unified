@@ -17,9 +17,10 @@ var _sig := ""
 var _body: VBoxContainer
 
 func _ready() -> void:
-	var sc := ScrollContainer.new()
+	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var sc := UIStyle.fill_scroll()
 	sc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(sc)
 	_body = UIStyle.vbox(8)
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -43,7 +44,11 @@ func _rebuild() -> void:
 	var head := UIStyle.hbox(6)
 	_body.add_child(head)
 	head.add_child(UIStyle.chip("赛博垃圾 ×%d" % Game.junk, Color(0.8, 0.7, 0.95)))
-	head.add_child(UIStyle.chip("二手义体摊只卖 ★★ 及以下 · 改装店在居民详情里安装", UIStyle.MUTED))
+	var tip := UIStyle.label(11, UIStyle.MUTED)
+	tip.text = "二手摊只卖 ★★ 及以下 · 改装店在居民详情里安装"
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body.add_child(tip)
 	for cw: Dictionary in ConfigDB.cyberware_list:
 		_body.add_child(_row(cw))
 
@@ -71,6 +76,15 @@ func _row(cw: Dictionary) -> PanelContainer:
 	col.add_child(sub)
 	if not unlocked:
 		row.add_child(UIStyle.chip("需 %d★" % int(cw["star"]), UIStyle.DIM))
+	# 禁用原因：只有二手摊时买不了 ★★★ 及以上，明确提示缺哪栋建筑。
+	var has_shop: bool = Game._has_fid("cyberware_shop")
+	var has_stall: bool = Game._has_fid("used_cyber_stall")
+	if unlocked and not has_shop and not has_stall:
+		row.add_child(UIStyle.chip("缺义体店", UIStyle.DANGER))
+	elif unlocked and not has_shop and int(cw["rarity"]) > 2:
+		row.add_child(UIStyle.chip("需改装店", UIStyle.DANGER))
+	elif unlocked and not Game.can_buy_implant(wid) and Game.money < int(cw["price"]):
+		row.add_child(UIStyle.chip("钱不够", UIStyle.DANGER))
 	var held := int(Game.warehouse.get(wid, 0))
 	if held > 0:
 		row.add_child(UIStyle.chip("仓库 ×%d" % held, Color(0.62, 0.95, 0.72)))
