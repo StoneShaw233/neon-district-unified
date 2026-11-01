@@ -6,3 +6,8 @@
 Thumbs.db
 *.tmp
 *.log
+exports/
+builds/
+.env
+.env.*
+!.env.example
