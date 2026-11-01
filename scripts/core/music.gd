@@ -1,13 +1,12 @@
 extends Node
-## 原创立体声配乐：界面与昼夜选曲、平滑交叉淡化、位置记忆和暂停降音量。
+## 原创立体声配乐：界面选曲，街区主界面使用固定舒缓主题、平滑交叉淡化、位置记忆和暂停降音量。
 
 const FADE := 1.8
 const CONTEXT_SETTLE := 0.55
 const MIN_HOLD := 3.0
 const TRACKS := {
 	"menu": "res://assets/audio/menu.ogg",
-	"district_day": "res://assets/audio/district_day.ogg",
-	"district_night": "res://assets/audio/district_night.ogg",
+	"district_calm": "res://assets/audio/district_calm.ogg",
 	"residents": "res://assets/audio/residents.ogg",
 	"contracts": "res://assets/audio/contracts.ogg",
 	"market": "res://assets/audio/market.ogg",
@@ -16,7 +15,7 @@ const TRACKS := {
 	"boss": "res://assets/audio/boss.ogg",
 }
 const TITLES := {
-	"menu": "雨幕中的霓虹", "district_day": "街角开张", "district_night": "午夜营业",
+	"menu": "雨幕中的霓虹", "district_calm": "霓虹慢行",
 	"residents": "万家微光", "contracts": "中间人专线", "market": "铬金交易",
 	"technology": "幽灵协议", "milestones": "城市的天际线", "boss": "红线戒备",
 }
@@ -36,7 +35,7 @@ var _positions: Dictionary = {}
 var _cache: Dictionary = {}
 
 
-static func track_for_state(at_menu: bool, boss_active: bool, period: int, context: String) -> String:
+static func track_for_state(at_menu: bool, boss_active: bool, _period: int, context: String) -> String:
 	if at_menu:
 		return "menu"
 	if context == "result":
@@ -54,7 +53,7 @@ static func track_for_state(at_menu: bool, boss_active: bool, period: int, conte
 			return "technology"
 		"combos", "ach":
 			return "milestones"
-	return "district_night" if period == 0 or period == 3 else "district_day"
+	return "district_calm"
 
 
 func _ready() -> void:

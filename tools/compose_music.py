@@ -24,8 +24,6 @@ OUT = ROOT / "assets" / "audio"
 # The F#-A-C#-G# cell links the neighborhood's human warmth with its digital city.
 SCORES = {
     "menu": dict(title="雨幕中的霓虹", bpm=88, bars=32, seed=101, mood="noir", drums=.66, pad=.65, keys=.78, lead=.62, arp=.40),
-    "district_day": dict(title="街角开张", bpm=96, bars=48, seed=211, mood="warm", drums=.82, pad=.36, keys=1.0, lead=.50, arp=.23),
-    "district_night": dict(title="午夜营业", bpm=84, bars=32, seed=307, mood="night", drums=.67, pad=.72, keys=.80, lead=.45, arp=.50),
     "residents": dict(title="万家微光", bpm=90, bars=32, seed=409, mood="human", drums=.53, pad=.40, keys=1.10, lead=.66, arp=.12),
     "contracts": dict(title="中间人专线", bpm=108, bars=40, seed=503, mood="mission", drums=.94, pad=.38, keys=.43, lead=.50, arp=.70),
     "market": dict(title="铬金交易", bpm=112, bars=40, seed=607, mood="chrome", drums=.91, pad=.32, keys=.58, lead=.44, arp=.64),

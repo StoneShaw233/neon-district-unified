@@ -155,8 +155,8 @@ func run(main) -> int:
 		if stream is AudioStreamOggVorbis:
 			_expect(stream.loop and stream.get_length() >= 80.0, "full-length looping soundtrack: " + String(cue))
 	for row in [[true, true, 0, "research", "menu"], [false, true, 1, "people", "boss"],
-		[false, false, 0, "build", "district_night"], [false, false, 3, "expand", "district_night"],
-		[false, false, 1, "build", "district_day"], [false, false, 2, "", "district_day"],
+		[false, false, 0, "build", "district_calm"], [false, false, 3, "expand", "district_calm"],
+		[false, false, 1, "build", "district_calm"], [false, false, 2, "", "district_calm"],
 		[false, false, 2, "people", "residents"], [false, false, 2, "gig", "contracts"],
 		[false, false, 2, "threat", "contracts"], [false, false, 2, "armory", "market"],
 		[false, false, 2, "research", "technology"], [false, false, 2, "cyber", "technology"],
