@@ -10,7 +10,7 @@ Godot 4.7.x / GDScript 的赛博朋克街区经营项目。建造设施、组合
 
 左键放置/选择，右键或中键拖动画面，滚轮缩放，WASD/方向键平移，R 旋转待建建筑，Esc 取消建造，空格暂停，1/2/3 切换速度。
 
-## 当前版本 v0.5.0
+## 当前版本 v0.5.1
 
 以 2026-10-01 评估包的系统和建筑素材为基础，保留并接入桌面工程中的音乐。包含 34 条已实装设施定义、16 职业、25 条委托、5 类 Boss、11 件武器、12 件义体、4 条研究线、5 组相性、10 星门槛、9 步引导、17 条成就及征地扩张。
 
@@ -39,6 +39,8 @@ v0.4.0 补齐布局优化流程：选中建筑后可免费搬迁，左键确认�
 
 现行规则：空地开局，€5,000 和 8 名居民；1 倍速一天 80 秒；建筑须四方向贴边连通才能形成相性，只碰角不算；同一建筑的相性收入倍率取最高值，不连乘。长期经营平衡、收支报表和完整周目盲测仍待后续处理。
 
+v0.5.1 重制 25 张有瑕疵及配套素材：地下诊所反面、霓虹菇/生物光树/铬藤各四朝向、义体改装店侧背面，以及街头武士与技术专家各一套五帧（待机 + 四帧行走）。同步更新三张植物 base 回退图，共替换 28 个 PNG。修正重复楼体、透明破洞、紫色残边和帧间装备不一致，并统一同组画布及落点；保留当前像素风及资源路径，旧版可从 v0.5.0 标签恢复。已有缺角建筑、职业形象复用及 Boss 资源缺口仍待补齐。
+
 ## 工程优化（v0.5.0）
 
 - `Game` 保留状态和公共接口；经济、研究、任务结算、邻接图和寻路分别进入 `scripts/sim/`。系统自检移到 `tests/system_test.gd`，常规游戏不加载；运行时任务使用有类型的 `MissionRecord`，建筑创建与存档转换使用 `BuildingRecord`，布局算法继续使用字典快照。
@@ -64,7 +66,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot.ps1 -Mode Valida
 
 规模基准：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot.ps1 -Mode Benchmark`。需要测绘制时，直接用引擎运行 `--path <工程目录> -- --benchmark`，不加 `--headless`。
 
-Windows 成品：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot.ps1 -Mode Export`。需安装同版本 Windows 导出模板；默认输出到 `D:\VibeCoding\ChatGPT\霓虹街区发布\v0.5.0`，可通过 `-OutputDir` 修改。`NeonDistrict.exe` 与同名 `.pck` 必须放在一起。导出自动检查 JSON、美术、8 首音乐、中文字体、独立存档读写及启动；测试代码与 MCP 调试插件不进入成品。随包包含 Noto Sans CJK SC 中文字体及 OFL 许可证，不依赖系统安装中文字体。字体来源为 [Noto CJK 官方仓库](https://github.com/notofonts/noto-cjk/tree/main/Sans)。
+Windows 成品：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot.ps1 -Mode Export`。需安装同版本 Windows 导出模板；默认输出到 `D:\VibeCoding\ChatGPT\霓虹街区发布\v0.5.1`，可通过 `-OutputDir` 修改。`NeonDistrict.exe` 与同名 `.pck` 必须放在一起。导出自动检查 JSON、美术、8 首音乐、中文字体、独立存档读写及启动；测试代码与 MCP 调试插件不进入成品。随包包含 Noto Sans CJK SC 中文字体及 OFL 许可证，不依赖系统安装中文字体。字体来源为 [Noto CJK 官方仓库](https://github.com/notofonts/noto-cjk/tree/main/Sans)。
 
 正常存档为 `user://saves/slot1.json`（Windows 通常在 `%APPDATA%\Godot\app_userdata\霓虹街区 (1)\saves`）。存档采用 v2 格式并兼容 v1；主档缺失或损坏时自动读取 `.bak`。自动化测试使用 `user://tests/`，不混用正常进度。
 
