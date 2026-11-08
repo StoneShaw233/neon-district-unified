@@ -1,18 +1,12 @@
 class_name UIFont
 extends RefCounted
-## 提供支持中文的系统字体（Godot 默认字体没有 CJK 字形）
+## 随包携带 Noto Sans CJK SC，避免系统缺少中文字体时显示方框。
 
-static var _font: SystemFont = null
+static var _font: FontFile = null
 
-static func get_font() -> SystemFont:
+static func get_font() -> FontFile:
 	if _font == null:
-		_font = SystemFont.new()
-		_font.font_names = PackedStringArray([
-			"Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC",
-			"Source Han Sans SC", "SimHei", "sans-serif",
-		])
-		_font.allow_system_fallback = true
-		_font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
+		_font = load("res://assets/fonts/NotoSansCJKsc-Regular.otf") as FontFile
 	return _font
 
 static func build_theme() -> Theme:

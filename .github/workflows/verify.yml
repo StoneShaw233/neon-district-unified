@@ -1,0 +1,35 @@
+name: Verify and export
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.7.1 and Windows templates
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/godotengine/godot-builds/releases/download/4.7.1-stable'
+          Invoke-WebRequest "$base/Godot_v4.7.1-stable_win64.exe.zip" -OutFile "$env:RUNNER_TEMP/godot.zip"
+          Expand-Archive "$env:RUNNER_TEMP/godot.zip" "$env:RUNNER_TEMP/godot"
+          "GODOT_EXE=$env:RUNNER_TEMP/godot/Godot_v4.7.1-stable_win64_console.exe" >> $env:GITHUB_ENV
+          Invoke-WebRequest "$base/Godot_v4.7.1-stable_export_templates.tpz" -OutFile "$env:RUNNER_TEMP/templates.zip"
+          Expand-Archive "$env:RUNNER_TEMP/templates.zip" "$env:RUNNER_TEMP/templates"
+          $destination = "$env:APPDATA/Godot/export_templates/4.7.1.stable"
+          New-Item -ItemType Directory -Force $destination | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/templates/templates/windows*" $destination
+      - name: Regression checks
+        shell: pwsh
+        run: ./tools/godot.ps1 -Mode Validate
+      - name: Scale benchmark
+        shell: pwsh
+        run: ./tools/godot.ps1 -Mode Benchmark
+      - name: Export and verify packaged game
+        shell: pwsh
+        run: ./tools/godot.ps1 -Mode Export -OutputDir builds/windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeonDistrict-Windows
+          path: builds/windows/NeonDistrict.*

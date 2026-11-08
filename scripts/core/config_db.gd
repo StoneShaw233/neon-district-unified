@@ -32,7 +32,18 @@ const THEME_ORDER: PackedStringArray = [
 	"street", "underground", "gang", "corporate", "neon", "deco",
 ]
 
+const Validator = preload("res://scripts/core/config_validator.gd")
+var _raw_tables := {}
+var validation_errors := PackedStringArray()
+
 func _ready() -> void:
+	_raw_tables = Validator.read_tables()
+	validation_errors = Validator.validate(_raw_tables)
+	if not validation_errors.is_empty():
+		for message in validation_errors:
+			push_error(message)
+		get_tree().quit(1)
+		return
 	themes = _load("res://data/themes.json")
 	var arr = _load("res://data/facilities.json")
 	if arr is Array:
@@ -116,15 +127,7 @@ func _ready() -> void:
 			achievements.append(a)
 
 func _load(path: String) -> Variant:
-	if not FileAccess.file_exists(path):
-		push_error("缺少数据表: " + path)
-		return {}
-	var txt := FileAccess.get_file_as_string(path)
-	var res: Variant = JSON.parse_string(txt)
-	if res == null:
-		push_error("JSON 解析失败: " + path)
-		return {}
-	return res
+	return _raw_tables[path.get_file().get_basename()]
 
 func theme_color(theme_id: String, key: String = "neon") -> Color:
 	var t: Dictionary = themes.get(theme_id, {})
@@ -145,7 +148,11 @@ func star_requirement(fid: String) -> int:
 	return int(f.get("star", 1))
 
 ## 建造目录：只含已实装设施，按主题分组、组内按星级升序。
+var _catalog: Array = []
+
 func catalog_entries() -> Array:
+	if not _catalog.is_empty():
+		return _catalog
 	var by_theme: Dictionary = {}
 	for f: Dictionary in facility_list:
 		if not bool(f.get("implemented", false)):
@@ -170,4 +177,5 @@ func catalog_entries() -> Array:
 		group.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			return int(a["need_star"]) < int(b["need_star"]))
 		out.append_array(group)
-	return out
+	_catalog = out
+	return _catalog

@@ -110,7 +110,17 @@ func _ready() -> void:
 	_on_speed(Game.speed)
 	_open_tab("build", false)
 
+var _refresh_left := 0.0
+
 func _process(delta: float) -> void:
+	_tick_hint(delta)
+	_tick_notices(delta)
+	_tick_headline(delta)
+	_tick_placement_card()
+	_refresh_left -= delta
+	if _refresh_left > 0.0:
+		return
+	_refresh_left = 0.1
 	_clock_label.text = "%s 第%d天 %02d:00" % [
 		Game.PERIOD_ICONS[Game.period()], Game.day(), Game.hour_of_day()]
 	var ev := Game.event_text()
@@ -128,10 +138,6 @@ func _process(delta: float) -> void:
 		_pages[_tab].refresh()
 	_pages["inspect"].refresh()
 	_tick_goal_card()
-	_tick_placement_card()
-	_tick_hint(delta)
-	_tick_notices(delta)
-	_tick_headline(delta)
 
 func _input(_event: InputEvent) -> void:
 	_hint_time = 3.0

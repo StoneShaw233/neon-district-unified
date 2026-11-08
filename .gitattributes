@@ -13,3 +13,4 @@
 *.py text eol=lf
 *.ttf binary
 *.xmind binary
+*.otf binary

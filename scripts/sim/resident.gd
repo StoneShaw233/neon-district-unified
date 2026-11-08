@@ -127,23 +127,26 @@ func status_text(now: int) -> String:
 		return "赶路"
 	return "闲逛"
 
-func step(game) -> void:
-	_decay(game)
+func step(game, context: Dictionary = {}) -> void:
+	_decay(game, context)
 	if state == State.AWAY:
 		return
 	match state:
 		State.IDLE:
-			_decide(game)
+			# 分摊开局/改建后的冷缓存搜索；等待期间需求照常衰减。
+			if not context.get("limit_decisions", false) or game.navigation.can_decide(cell):
+				_decide(game)
 		State.MOVE:
-			_advance(game)
+			_advance(game, context)
 		State.CONSUME:
 			timer -= 1
 			if timer <= 0:
 				_finish(game)
 
-func _decay(game) -> void:
+func _decay(game, context: Dictionary = {}) -> void:
 	var scale := 0.35 if state == State.AWAY else 1.0
-	scale *= game.decay_scale()   # 住所（rest）会整体放慢衰减
+	scale *= float(context["decay"]) if context.has("decay") else float(game.decay_scale())   # 住所（rest）会整体放慢衰减
+	var floor_value: float = float(context["floor"]) if context.has("floor") else float(game.need_floor())
 	for k in DECAY.keys():
 		# 没装义体的居民不产生义体需求（阶段 5：不强迫他们立刻去改装）。
 		if k == "cyberware" and implants.is_empty():
@@ -154,7 +157,7 @@ func _decay(game) -> void:
 			kscale *= game.fun_decay_scale(cell)
 		var v := maxf(0.0, float(needs[k]) - float(DECAY[k]) * kscale)
 		# 莫克斯藏身处：需求下限 60（阶段 3 收尾）。
-		needs[k] = maxf(v, game.need_floor())
+		needs[k] = maxf(v, floor_value)
 
 func _decide(game) -> void:
 	var here: Vector2i = game.nearest_walkable(cell)
@@ -164,7 +167,7 @@ func _decide(game) -> void:
 	var need := most_urgent()
 	if float(needs[need]) < URGENT:
 		var idx: int = _pick_facility(game, need)
-		if idx >= 0 and _go(game, idx):
+		if idx >= 0 and _go(game, idx, _decision_route):
 			return
 	if game.rng.randf() < 0.45 and not game.buildings.is_empty():
 		var idx2: int = game.rng.randi_range(0, game.buildings.size() - 1)
@@ -182,7 +185,10 @@ func _decide(game) -> void:
 		target_bid = -1
 		state = State.MOVE
 
+var _decision_route: Array = []
+
 func _pick_facility(game, need: String) -> int:
+	_decision_route.clear()
 	var best := -1
 	var best_score := 0.0
 	for i in game.buildings.size():
@@ -193,19 +199,21 @@ func _pick_facility(game, need: String) -> int:
 		var amount := float(sat.get(need, 0.0))
 		if amount <= 0.0:
 			continue
-		var route: Array = game.approach_path(i, cell)
-		if route.is_empty():
+		var distance: int = game.approach_distance(i, cell)
+		if distance <= 0:
 			continue
-		var d: float = float(route.size())
+		var d: float = float(distance)
 		var score: float = amount * float(game.region_mult_for(i)) * float(game.period_mult(String(b["theme"]), String(b["tag"]))) * 14.0 / d
 		if score > best_score:
 			best_score = score
 			best = i
+	if best >= 0:
+		_decision_route = game.approach_path(best, cell)
 	return best
 
-func _go(game, idx: int) -> bool:
+func _go(game, idx: int, chosen_route: Array = []) -> bool:
 	var bid := int(game.buildings[idx]["bid"])
-	var p: Array = game.approach_path(idx, cell)
+	var p: Array = game.approach_path(idx, cell) if chosen_route.is_empty() else chosen_route
 	if p.is_empty():
 		return false
 	var goal: Vector2i = p[-1]
@@ -224,7 +232,7 @@ func _go(game, idx: int) -> bool:
 	state = State.MOVE
 	return true
 
-func _advance(game) -> void:
+func _advance(game, context: Dictionary = {}) -> void:
 	if target_bid >= 0 and game.index_of_bid(target_bid) < 0:
 		target_bid = -1
 		path.clear()
@@ -245,7 +253,7 @@ func _advance(game) -> void:
 		return
 	var goal := Vector2(t)
 	# 走私通道移速加成（阶段 3 收尾）：全街 +5%/栋，封顶 +15%。
-	var step_len: float = WALK_SPEED * speed_mult * (1.0 + float(game.resident_speed_bonus())) \
+	var step_len: float = WALK_SPEED * speed_mult * (1.0 + (float(context["speed"]) if context.has("speed") else float(game.resident_speed_bonus()))) \
 		* float(game.road_speed_mult(cell)) / float(Game.TPS)
 	if pos.distance_to(goal) <= step_len:
 		pos = goal

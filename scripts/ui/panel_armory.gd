@@ -20,16 +20,24 @@ func _ready() -> void:
 func invalidate() -> void:
 	_sig = ""
 
+var _rows := {}
+
 func refresh() -> void:
-	var sig := "%d|%d|" % [Game.star, Game.money]
+	if _rows.is_empty():
+		_rebuild()
 	for w: Dictionary in ConfigDB.weapon_list:
-		sig += "%s:%d;" % [String(w["id"]), int(Game.warehouse.get(String(w["id"]), 0))]
-	if sig == _sig:
-		return
-	_sig = sig
-	_rebuild()
+		var wid := String(w["id"])
+		var refs: Dictionary = _rows[wid]
+		refs["name"].add_theme_color_override("font_color", UIStyle.INK if Game.star >= int(w["star"]) else UIStyle.DIM)
+		refs["lock"].visible = Game.star < int(w["star"])
+		var held := int(Game.warehouse.get(wid, 0))
+		refs["held"].text = "仓库 ×%d" % held
+		refs["held"].visible = held > 0
+		refs["buy"].text = "€%s" % UIStyle.group(Game.weapon_price(wid))
+		refs["buy"].disabled = not Game.can_buy_weapon(wid)
 
 func _rebuild() -> void:
+	_rows.clear()
 	for c in _body.get_children():
 		c.queue_free()
 	var head := UIStyle.label(13, UIStyle.MUTED)
@@ -60,12 +68,10 @@ func _row(w: Dictionary) -> PanelContainer:
 	var sub := UIStyle.label(11, UIStyle.MUTED)
 	sub.text = "，".join(bits)
 	col.add_child(sub)
-	if not unlocked:
-		var lock := UIStyle.chip("需 %d★" % int(w["star"]), UIStyle.DIM)
-		row.add_child(lock)
-	var held := int(Game.warehouse.get(wid, 0))
-	if held > 0:
-		row.add_child(UIStyle.chip("仓库 ×%d" % held, Color(0.62, 0.95, 0.72)))
+	var lock := UIStyle.chip("需 %d★" % int(w["star"]), UIStyle.DIM)
+	row.add_child(lock)
+	var held := UIStyle.label(11, Color(0.62, 0.95, 0.72))
+	row.add_child(held)
 	var buy := UIStyle.make_button("€%s" % UIStyle.group(Game.weapon_price(wid)), UIStyle.MONEY, Vector2(76, 30))
 	buy.disabled = not Game.can_buy_weapon(wid)
 	buy.pressed.connect(func() -> void:
@@ -73,4 +79,5 @@ func _row(w: Dictionary) -> PanelContainer:
 			EventBus.notice.emit("买不起或星级不够")
 	)
 	row.add_child(buy)
+	_rows[wid] = {"name": name, "lock": lock, "held": held, "buy": buy}
 	return card

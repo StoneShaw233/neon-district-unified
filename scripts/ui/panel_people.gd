@@ -23,22 +23,42 @@ func _ready() -> void:
 func invalidate() -> void:
 	_sig = ""
 
-func refresh() -> void:
-	var sig := ""
-	for r in Game.residents:
-		sig += "%d:%s:%d:%d|" % [int(r.id), r.status_text(Game.tick), int(r.level), int(r.unhappy_days)]
-		for k in ["hunger", "fun", "health", "cyberware"]:
-			sig += "%d" % int(float(r.needs[k]) / 20.0)
-	if sig == _sig:
-		return
-	_sig = sig
-	_rebuild()
+var _cards := {}
 
-func _rebuild() -> void:
-	for c in _grid.get_children():
-		c.queue_free()
+func refresh() -> void:
+	var alive := {}
 	for r in Game.residents:
-		_grid.add_child(_card(r))
+		alive[int(r.id)] = true
+		if not _cards.has(int(r.id)):
+			_grid.add_child(_card(r))
+		var refs: Dictionary = _cards[int(r.id)]
+		var selected: bool = host.view != null and int(host.view.selected_rid) == int(r.id)
+		var style_key := "%s:%s" % [selected, r.color]
+		if refs.get("style", "") != style_key:
+			refs["card"].add_theme_stylebox_override("panel", UIStyle.card_box(r.color, selected))
+			refs["style"] = style_key
+		refs["name"].text = String(r.rname)
+		refs["sub"].text = "%s Lv%d" % [r.job_name, int(r.level)]
+		if refs["job"] != String(r.job_id):
+			var old: Control = refs["portrait"]
+			var parent: Node = old.get_parent()
+			parent.remove_child(old)
+			old.queue_free()
+			refs["portrait"] = UIStyle.portrait(host.portrait(String(r.job_id)), r.color, 40.0)
+			parent.add_child(refs["portrait"])
+			refs["job"] = String(r.job_id)
+		refs["status"].text = r.status_text(Game.tick)
+		refs["warning"].text = "不满 %d/3" % int(r.unhappy_days) if r.unhappy_days > 0 else ""
+		var i := 0
+		for k in ["hunger", "fun", "health", "cyberware"]:
+			refs["dots"][i].color = UIStyle.need_color(float(r.needs[k]))
+			i += 1
+	for rid in _cards.keys():
+		if not alive.has(rid):
+			var card: Control = _cards[rid]["card"]
+			_grid.remove_child(card)
+			card.queue_free()
+			_cards.erase(rid)
 
 func _card(r) -> PanelContainer:
 	var rid := int(r.id)
@@ -60,7 +80,8 @@ func _card(r) -> PanelContainer:
 	pad.add_theme_constant_override("margin_bottom", 6)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(pad)
-	pad.add_child(UIStyle.portrait(host.portrait(String(r.job_id)), accent, 40.0))
+	var portrait := UIStyle.portrait(host.portrait(String(r.job_id)), accent, 40.0)
+	pad.add_child(portrait)
 	var col := UIStyle.vbox(2)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(col)
@@ -73,17 +94,16 @@ func _card(r) -> PanelContainer:
 	col.add_child(sub)
 	var dots := UIStyle.hbox(4)
 	col.add_child(dots)
-	var status: String = r.status_text(Game.tick)
-	if status != "闲逛":
-		var pill_col := UIStyle.DANGER if status == "受伤" else Color(0.7, 0.85, 1.0)
-		dots.add_child(UIStyle.chip(status, pill_col))
-	# 压力系统：连续不满会在 3 天后搬走，这里提前示警。
-	if int(r.unhappy_days) > 0:
-		dots.add_child(UIStyle.chip("不满 %d/3" % int(r.unhappy_days), UIStyle.DANGER))
+	var status := UIStyle.label(10, Color(0.7, 0.85, 1.0))
+	dots.add_child(status)
+	var warning := UIStyle.label(10, UIStyle.DANGER)
+	col.add_child(warning)
+	var indicators: Array = []
 	for k in ["hunger", "fun", "health", "cyberware"]:
 		var dot := ColorRect.new()
 		dot.custom_minimum_size = Vector2(8, 8)
-		dot.color = UIStyle.need_color(float(r.needs[k]))
 		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		dots.add_child(dot)
+		indicators.append(dot)
+	_cards[rid] = {"card": card, "name": name, "sub": sub, "portrait": portrait, "job": String(r.job_id), "status": status, "warning": warning, "dots": indicators}
 	return card

@@ -132,25 +132,57 @@ func _process(delta: float) -> void:
 	_update_hover()
 	_update_placement_preview()
 
+var _depth_revision := -1
+var _building_draws: Array[Dictionary] = []
+
 func _draw() -> void:
 	_draw_ground()
-	var items: Array = []
-	for i in Game.buildings.size():
-		var b: Dictionary = Game.buildings[i]
-		items.append({ "d": float(b["gx"] + b["gy"]) + float(b["size"]) - 1.0, "kind": 0, "ref": i })
+	if _depth_revision != Game.layout_revision:
+		_depth_revision = Game.layout_revision
+		_building_draws.clear()
+		for i in Game.buildings.size():
+			var b: Dictionary = Game.buildings[i]
+			_building_draws.append({"d": float(b["gx"] + b["gy"]) + float(b["size"]) - 1.0, "index": i, "bounds": _building_bounds(b)})
+		_building_draws.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["d"] < b["d"])
+	var visible_world: Rect2 = get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
+	var people: Array = []
 	for r in Game.residents:
-		if r.state == Resident.State.AWAY:
-			continue
-		items.append({ "d": float(r.pos.x + r.pos.y) + 0.5, "kind": 1, "ref": r })
-	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["d"]) < float(b["d"]))
-	for it: Dictionary in items:
-		if int(it["kind"]) == 0:
-			_draw_building(int(it["ref"]))
-		else:
-			_draw_resident(it["ref"])
+		if r.state != Resident.State.AWAY:
+			people.append(r)
+	people.sort_custom(func(a, b) -> bool: return a.pos.x + a.pos.y < b.pos.x + b.pos.y)
+	var cursor := 0
+	for r in people:
+		var depth: float = r.pos.x + r.pos.y + 0.5
+		while cursor < _building_draws.size() and _building_draws[cursor]["d"] <= depth:
+			var item: Dictionary = _building_draws[cursor]
+			if visible_world.intersects(item["bounds"]):
+				_draw_building(item["index"])
+			cursor += 1
+		if visible_world.grow(120.0).has_point(iso(r.pos)):
+			_draw_resident(r)
+	while cursor < _building_draws.size():
+		var item: Dictionary = _building_draws[cursor]
+		if visible_world.intersects(item["bounds"]):
+			_draw_building(item["index"])
+		cursor += 1
 	_draw_boss()
 	_draw_hover()
 	_draw_floaters()
+
+func _building_bounds(b: Dictionary) -> Rect2:
+	var s := int(b["size"])
+	var footprint_rect := Rect2(corner(float(b["gx"]), float(b["gy"])), Vector2.ZERO)
+	for point in footprint(b):
+		footprint_rect = footprint_rect.expand(point)
+	var texture: Texture2D = _bank.building_tex(String(b["fid"]), int(b.get("rot", 0)))
+	if texture == null:
+		return footprint_rect.grow(180.0)
+	var width := float(s) * TW * (0.62 if s == 1 else 1.05)
+	var height := width * float(texture.get_height()) / float(texture.get_width())
+	var foot := corner(float(b["gx"]) + s, float(b["gy"]) + s)
+	if s == 1:
+		foot = (corner(float(b["gx"]), float(b["gy"])) + foot) * 0.5 + Vector2(0, 3)
+	return footprint_rect.merge(Rect2(foot - Vector2(width * 0.5, height), Vector2(width, height))).grow(24.0)
 
 func _draw_ground() -> void:
 	# 常态画面只保留连续地坪；结构网格进入建造模式后再出现，避免网格和贴图底座互相暴露透视差。

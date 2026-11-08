@@ -29,21 +29,43 @@ func _ready() -> void:
 func invalidate() -> void:
 	_sig = ""
 
+var _rows := {}
+var _junk: Label
+
 func refresh() -> void:
-	var sig := "%d|%d|%d|" % [Game.star, Game.money, Game.junk]
+	if _rows.is_empty():
+		_rebuild()
+	_junk.text = "赛博垃圾 ×%d" % Game.junk
+	var has_shop: bool = Game._has_fid("cyberware_shop")
+	var has_stall: bool = Game._has_fid("used_cyber_stall")
 	for cw: Dictionary in ConfigDB.cyberware_list:
-		sig += "%s:%d;" % [String(cw["id"]), int(Game.warehouse.get(String(cw["id"]), 0))]
-	if sig == _sig:
-		return
-	_sig = sig
-	_rebuild()
+		var wid := String(cw["id"])
+		var refs: Dictionary = _rows[wid]
+		var unlocked: bool = Game.star >= int(cw["star"])
+		refs["name"].add_theme_color_override("font_color", UIStyle.INK if unlocked else UIStyle.DIM)
+		var reason := ""
+		if not unlocked:
+			reason = "需 %d★" % int(cw["star"])
+		elif not has_shop and not has_stall:
+			reason = "缺义体店"
+		elif not has_shop and int(cw["rarity"]) > 2:
+			reason = "需改装店"
+		elif Game.money < int(cw["price"]):
+			reason = "钱不够"
+		refs["reason"].text = reason
+		refs["reason"].visible = reason != ""
+		var held := int(Game.warehouse.get(wid, 0))
+		refs["held"].text = "仓库 ×%d" % held
+		refs["held"].visible = held > 0
+		refs["buy"].disabled = not Game.can_buy_implant(wid)
 
 func _rebuild() -> void:
 	for c in _body.get_children():
 		c.queue_free()
 	var head := UIStyle.hbox(6)
 	_body.add_child(head)
-	head.add_child(UIStyle.chip("赛博垃圾 ×%d" % Game.junk, Color(0.8, 0.7, 0.95)))
+	_junk = UIStyle.label(12, Color(0.8, 0.7, 0.95))
+	head.add_child(_junk)
 	var tip := UIStyle.label(11, UIStyle.MUTED)
 	tip.text = "二手摊只卖 ★★ 及以下 · 改装店在居民详情里安装"
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -74,20 +96,10 @@ func _row(cw: Dictionary) -> PanelContainer:
 	var sub := UIStyle.label(11, UIStyle.MUTED)
 	sub.text = "，".join(bits)
 	col.add_child(sub)
-	if not unlocked:
-		row.add_child(UIStyle.chip("需 %d★" % int(cw["star"]), UIStyle.DIM))
-	# 禁用原因：只有二手摊时买不了 ★★★ 及以上，明确提示缺哪栋建筑。
-	var has_shop: bool = Game._has_fid("cyberware_shop")
-	var has_stall: bool = Game._has_fid("used_cyber_stall")
-	if unlocked and not has_shop and not has_stall:
-		row.add_child(UIStyle.chip("缺义体店", UIStyle.DANGER))
-	elif unlocked and not has_shop and int(cw["rarity"]) > 2:
-		row.add_child(UIStyle.chip("需改装店", UIStyle.DANGER))
-	elif unlocked and not Game.can_buy_implant(wid) and Game.money < int(cw["price"]):
-		row.add_child(UIStyle.chip("钱不够", UIStyle.DANGER))
-	var held := int(Game.warehouse.get(wid, 0))
-	if held > 0:
-		row.add_child(UIStyle.chip("仓库 ×%d" % held, Color(0.62, 0.95, 0.72)))
+	var reason := UIStyle.label(11, UIStyle.DANGER)
+	row.add_child(reason)
+	var held := UIStyle.label(11, Color(0.62, 0.95, 0.72))
+	row.add_child(held)
 	var buy := UIStyle.make_button("€%s" % UIStyle.group(int(cw["price"])), UIStyle.MONEY, Vector2(76, 30))
 	buy.disabled = not Game.can_buy_implant(wid)
 	buy.pressed.connect(func() -> void:
@@ -95,4 +107,5 @@ func _row(cw: Dictionary) -> PanelContainer:
 			EventBus.notice.emit("需要义体改装店（或二手摊买低稀有度），且星级和钱要够")
 	)
 	row.add_child(buy)
+	_rows[wid] = {"name": name, "reason": reason, "held": held, "buy": buy}
 	return card
