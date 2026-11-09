@@ -3,28 +3,16 @@ extends PanelContainer
 
 const UIStyle := preload("res://scripts/ui/ui_style.gd")
 
-const SLOT_TEXT := {
-	"neural": "神经", "ocular": "眼部", "os": "OS", "skeletal": "骨骼",
-	"leg": "腿", "dermal": "皮肤", "arm": "手臂",
-}
+const SLOT_TEXT := {"neural": "神经", "body": "躯体", "limbs": "四肢"}
 const STAT_TEXT := {
 	"body": "体质", "reflex": "反应", "tech": "技术", "intelligence": "智力", "cool": "酷",
 }
 
 ## 职业被动的中文说明（jobs.json 的 passive id → 检视/转职面板文案）。
 const PASSIVE_TEXT := {
-	"heist_bonus": "劫持委托战力 +10%",
-	"fast_sabotage": "破坏委托耗时 -30%",
-	"allround": "三系战力 +4",
-	"extract_bonus": "提取报酬 +20%",
-	"ninja": "破坏/Boss 结算 +25%",
-	"boss_hunter": "对 Boss 战力 ×1.5",
-	"field_medic": "结算治疗全队",
-	"genetic": "升级主属性额外 +2",
-	"mech": "战斗战力 ×1.2",
-	"intel": "在城时委托板 +1",
-	"corporate": "企业建筑造价 -20%",
-	"nomad": "移速 ×2",
+	"combat_gig": "战斗委托战力 +15%", "resilient": "委托受伤概率降低 30%",
+	"heist_bonus": "技术委托战力 +15%", "fast_sabotage": "技术委托耗时 -20%",
+	"fixer_reward": "委托金钱报酬 +15%", "media_rep": "成功委托声望 +20%",
 }
 
 var host
@@ -214,13 +202,8 @@ func _show_resident(rid: int) -> void:
 	var r = Game.resident_by_id(rid)
 	var stat_sum := int(r.stats["body"]) + int(r.stats["reflex"]) + int(r.stats["tech"]) \
 		+ int(r.stats["intelligence"]) + int(r.stats["cool"])
-	var im := ""
-	for slot in r.implants.keys():
-		im += "%s:%d;" % [String(slot), int(r.implants[slot]["dur"])]
-	var stim_total := 0
-	for k in Game.stims.keys():
-		stim_total += int(Game.stims[k])
-	var sig := "r|%d|%d|%s|%d|%d|%d|%s|%s|%d|%d|%d" % [rid, int(r.level), r.status_text(Game.tick), stat_sum, int(r.mastered.size()), 1 if _picker_open else 0, String(r.weapon_id), im, int(Game.junk), stim_total, Game.money]
+	var im := str(r.implants)
+	var sig := "r|%d|%d|%s|%s|%d|%d|%s|%s|%d|%d|%d" % [rid, r.level, r.job_id, r.status_text(Game.tick), stat_sum, int(_picker_open), r.weapon_id, im, Game.junk, Game.money, Game.star]
 	if sig != _sig:
 		_sig = sig
 		var accent: Color = r.color
@@ -234,45 +217,13 @@ func _show_resident(rid: int) -> void:
 		for pair in [["body", "体质"], ["reflex", "反应"], ["tech", "技术"], ["intelligence", "智力"], ["cool", "酷"]]:
 			var sv := int(r.stats[String(pair[0])])
 			_stat_row(String(pair[1]), sv, UIStyle.stat_color(sv))
-		_section("训练（€%d · %d 小时）" % [Game.TRAIN_COST, Game.TRAIN_HOURS])
-		var train_grid := GridContainer.new()
-		train_grid.columns = 2
-		_body.add_child(train_grid)
-		for pair in [["body", "体质"], ["reflex", "反应"], ["tech", "技术"], ["intelligence", "智力"], ["cool", "酷"]]:
-			var st := String(pair[0])
-			var ok := Game.can_train(rid, st)
-			var label2 := ""
-			if ok:
-				label2 = "%s +%d · €%d" % [pair[1], Game.train_gain(st), Game.TRAIN_COST]
-			else:
-				var has_site := false
-				for fid in Game.train_sites(st):
-					if Game._has_fid(fid):
-						has_site = true
-				if not has_site:
-					var names := PackedStringArray()
-					for fid in Game.train_sites(st):
-						names.append(String(ConfigDB.get_facility(fid).get("name", fid)))
-					label2 = "%s（缺 %s）" % [pair[1], "、".join(names)]
-				elif int(r.stats[st]) >= 100:
-					label2 = "%s 已满" % pair[1]
-				else:
-					label2 = "%s（€%d）" % [pair[1], Game.TRAIN_COST]
-			var tbtn := UIStyle.make_button(label2, Color(0.75, 0.9, 1.0), Vector2(0, 26))
-			tbtn.disabled = not ok
-			tbtn.pressed.connect(func() -> void:
-				if Game.train_stat(rid, st):
-					_sig = ""
-					refresh()
-			)
-			train_grid.add_child(tbtn)
 		_section("战力")
 		var powers := UIStyle.hbox(6)
 		_body.add_child(powers)
 		for pair in [["combat", "战斗"], ["hack", "黑客"], ["social", "社交"]]:
 			powers.add_child(UIStyle.chip("%s %d" % [pair[1], Game.battle_power(r, String(pair[0]))], Color(0.75, 0.9, 1.0)))
 		_section("需求")
-		for pair in [["hunger", "饥饿"], ["fun", "娱乐"], ["health", "健康"], ["cyberware", "义体"]]:
+		for pair in [["hunger", "饥饿"], ["fun", "娱乐"], ["health", "健康"]]:
 			var key := String(pair[0])
 			var v := float(r.needs[key])
 			var line := UIStyle.hbox(6)
@@ -287,22 +238,11 @@ func _show_resident(rid: int) -> void:
 			_need_bars[key] = bar
 		var traits := UIStyle.hbox(6)
 		var any := false
-		if float(r.reward_mult) > 1.01:
-			traits.add_child(UIStyle.chip("报酬 +%d%%" % int(round((float(r.reward_mult) - 1.0) * 100.0)), UIStyle.MONEY))
-			any = true
-		if float(r.rep_mult) > 1.01:
-			traits.add_child(UIStyle.chip("声望 +%d%%" % int(round((float(r.rep_mult) - 1.0) * 100.0)), UIStyle.GOLD))
-			any = true
-		if float(r.injury_mult) < 0.9:
-			traits.add_child(UIStyle.chip("不易受伤", Color(0.7, 0.9, 1.0)))
-			any = true
 		for pid in r.passive_ids():
 			traits.add_child(UIStyle.chip(String(PASSIVE_TEXT.get(String(pid), String(pid))), Color(0.62, 0.95, 0.72)))
 			any = true
 		if any:
 			_body.add_child(traits)
-		if not r.mastered.is_empty():
-			_body.add_child(UIStyle.chip("精通 ×%d（转职保留被动）" % r.mastered.size(), UIStyle.GOLD))
 		_section("武器")
 		var wname := "无"
 		if String(r.weapon_id) != "":
@@ -313,6 +253,7 @@ func _show_resident(rid: int) -> void:
 		wline.add_child(UIStyle.chip("装备：%s" % wname, Color(0.9, 0.8, 0.55)))
 		if String(r.weapon_id) != "":
 			var off := UIStyle.make_button("卸下", UIStyle.DANGER, Vector2(64, 26))
+			off.disabled = r.state == Resident.State.AWAY
 			off.pressed.connect(func() -> void:
 				Game.unequip_weapon(rid)
 				_sig = ""
@@ -320,11 +261,12 @@ func _show_resident(rid: int) -> void:
 			)
 			wline.add_child(off)
 		for wid in Game.warehouse.keys():
-			if int(Game.warehouse[wid]) <= 0:
+			if int(Game.warehouse[wid]) <= 0 or not ConfigDB.weapons.has(String(wid)):
 				continue
 			var w2: Dictionary = ConfigDB.weapons.get(String(wid), {})
 			var wbtn := UIStyle.make_button("装备 %s ×%d" % [
 				String(w2.get("name", wid)), int(Game.warehouse[wid])], Color(0.7, 0.9, 1.0), Vector2(0, 26))
+			wbtn.disabled = r.state == Resident.State.AWAY
 			wbtn.pressed.connect(func() -> void:
 				if Game.equip_weapon(rid, String(wid)):
 					_sig = ""
@@ -332,32 +274,21 @@ func _show_resident(rid: int) -> void:
 			)
 			_body.add_child(wbtn)
 		_section("义体")
-		if r.implants.is_empty():
-			var nocy := UIStyle.label(11, UIStyle.MUTED)
-			nocy.text = "未安装义体（不装就不会有义体需求）"
-			_body.add_child(nocy)
-		else:
-			for slot in r.implants.keys():
-				var rec: Dictionary = r.implants[slot]
-				var cw: Dictionary = ConfigDB.cyberware.get(String(rec["id"]), {})
-				var maxd := int(cw.get("dura", 6))
-				var dur := int(rec["dur"])
-				var dcol := Color(0.62, 0.95, 0.72)
-				if dur <= 0:
-					dcol = UIStyle.DANGER
-				elif dur <= 2:
-					dcol = UIStyle.GOLD
-				_body.add_child(UIStyle.chip("%s · %s · 耐久 %d/%d" % [
-					SLOT_TEXT.get(String(slot), String(slot)),
-					String(cw.get("name", rec["id"])), dur, maxd], dcol))
-		if Game.can_repair_implants(rid):
-			var fix := UIStyle.make_button("维护义体 €%d/件（需地下诊所）" % Game.IMPLANT_REPAIR_COST, UIStyle.GOLD, Vector2(0, 28))
-			fix.pressed.connect(func() -> void:
-				Game.repair_implants(rid)
-				_sig = ""
-				refresh()
-			)
-			_body.add_child(fix)
+		for slot in ["neural", "body", "limbs"]:
+			var line := UIStyle.hbox(6)
+			_body.add_child(line)
+			var rec: Dictionary = r.implants.get(slot, {})
+			var name := "空槽" if rec.is_empty() else String(ConfigDB.cyberware[rec["id"]]["name"])
+			line.add_child(UIStyle.chip("%s · %s" % [SLOT_TEXT[slot], name], Color(0.62, 0.95, 0.72)))
+			if not rec.is_empty():
+				var off := UIStyle.make_button("卸下", UIStyle.DANGER, Vector2(64, 26))
+				off.disabled = r.state == Resident.State.AWAY
+				off.pressed.connect(func() -> void:
+					Game.unequip_implant(rid, slot)
+					_sig = ""
+					refresh()
+				)
+				line.add_child(off)
 		for wid in Game.warehouse.keys():
 			if int(Game.warehouse[wid]) <= 0 or not ConfigDB.cyberware.has(String(wid)):
 				continue
@@ -381,23 +312,13 @@ func _show_resident(rid: int) -> void:
 				refresh()
 		)
 		gift_row.add_child(gift_btn)
-		for stat in ["body", "reflex", "tech", "intelligence", "cool"]:
-			if int(Game.stims.get(stat, 0)) <= 0:
-				continue
-			var sbtn := UIStyle.make_button("%s+1 ×%d" % [STAT_TEXT[stat], int(Game.stims[stat])], Color(0.95, 0.75, 0.9), Vector2(0, 28))
-			sbtn.pressed.connect(func() -> void:
-				if Game.use_stim(rid, String(stat)):
-					_sig = ""
-					refresh()
-			)
-			gift_row.add_child(sbtn)
 		if r.injured(Game.tick):
 			var hurt := UIStyle.label(12, UIStyle.DANGER)
 			hurt.text = "受伤中，送去诊所，或者等一会儿。"
 			hurt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_body.add_child(hurt)
 		if _picker_open:
-			_section("选择新职业 · 旧职业被动保留")
+			_section("选择新职业 · 保留等级和基础属性")
 			var grid := GridContainer.new()
 			grid.columns = 2
 			_body.add_child(grid)
@@ -407,7 +328,7 @@ func _show_resident(rid: int) -> void:
 				var btn := UIStyle.make_button(
 					"%s%s" % [String(j["name"]), "" if ptext.is_empty() else "\n" + ptext],
 					UIStyle.INK, Vector2(0, 44))
-				btn.disabled = jid == String(r.job_id)
+				btn.disabled = jid == String(r.job_id) or not Game.can_change_job(rid)
 				btn.pressed.connect(_on_job_picked.bind(rid, jid))
 				grid.add_child(btn)
 	for k in _need_bars.keys():
@@ -424,12 +345,10 @@ func _show_resident(rid: int) -> void:
 	var can: bool = (not Game.boss.is_empty()) and (not Game.boss_busy()) and int(r.state) != Resident.State.AWAY and (not r.injured(Game.tick))
 	_btn_hunt.visible = not Game.boss.is_empty()
 	_btn_hunt.disabled = not can
-	# 转职按钮：Lv10 起、人在城内才显示。
-	var can_change: bool = int(r.level) >= Game.MASTERY_LEVEL and int(r.state) != Resident.State.AWAY
-	_btn_job.visible = can_change
-	if can_change:
-		_btn_job.text = "转职 €%s · 声望 %d" % [UIStyle.group(Game.JOB_CHANGE_COST), Game.JOB_CHANGE_REP]
-		_btn_job.disabled = not Game.can_change_job(rid)
+	# 转职门槛与后端一致：三星、资金、城内且未受伤。
+	_btn_job.visible = true
+	_btn_job.text = "转职 €%s（需 %d 星）" % [UIStyle.group(Game.JOB_CHANGE_COST), Game.JOB_CHANGE_STAR]
+	_btn_job.disabled = not Game.can_change_job(rid)
 
 func _open_job_picker() -> void:
 	_picker_open = not _picker_open

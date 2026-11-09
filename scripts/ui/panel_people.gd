@@ -50,7 +50,7 @@ func refresh() -> void:
 		refs["status"].text = r.status_text(Game.tick)
 		refs["warning"].text = "不满 %d/3" % int(r.unhappy_days) if r.unhappy_days > 0 else ""
 		var i := 0
-		for k in ["hunger", "fun", "health", "cyberware"]:
+		for k in ["hunger", "fun", "health"]:
 			refs["dots"][i].color = UIStyle.need_color(float(r.needs[k]))
 			i += 1
 	for rid in _cards.keys():
@@ -99,7 +99,7 @@ func _card(r) -> PanelContainer:
 	var warning := UIStyle.label(10, UIStyle.DANGER)
 	col.add_child(warning)
 	var indicators: Array = []
-	for k in ["hunger", "fun", "health", "cyberware"]:
+	for k in ["hunger", "fun", "health"]:
 		var dot := ColorRect.new()
 		dot.custom_minimum_size = Vector2(8, 8)
 		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE

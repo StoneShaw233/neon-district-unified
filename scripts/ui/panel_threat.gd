@@ -24,7 +24,7 @@ func invalidate() -> void:
 func refresh() -> void:
 	var sig := "none"
 	if not Game.boss.is_empty():
-		sig = "%s|%d|%d" % [Game.boss.get("id", ""), int(Game.boss_busy()), int(Game.boss.get("left", 0)) / 30]
+		sig = "%s|%d|%d" % [Game.boss.get("id", ""), int(Game.boss_busy()), int(Game.boss.get("left", 0)) / Game.TICKS_PER_HOUR]
 	for rid in host.boss_picked:
 		sig += "|p%d" % int(rid)
 	for r in Game.residents:

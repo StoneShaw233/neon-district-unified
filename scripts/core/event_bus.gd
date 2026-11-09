@@ -17,7 +17,6 @@ signal star_up(star: int, title: String)
 signal return_to_menu
 signal intro_boss(boss_name: String, hours: int, power: int)
 signal news_paper(title: String, body: String)
-signal cycle_ready
 signal goal_changed
 signal session_reset
 signal music_context_changed(context: String)

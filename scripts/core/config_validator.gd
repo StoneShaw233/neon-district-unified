@@ -7,7 +7,7 @@ const NUMBERS := {
 	"gigs": {"need": [1, 1e8], "pay": [0, 1e8], "rep": [0, 1e8], "hours": [1, 1000], "star": [1, 10]},
 	"bosses": {"power": [1, 1e8], "pay": [0, 1e8], "rep": [0, 1e8]},
 	"weapons": {"price": [0, 1e8], "star": [1, 10], "rarity": [1, 5]},
-	"cyberware": {"price": [0, 1e8], "star": [1, 10], "rarity": [1, 5], "dura": [1, 1000]},
+	"cyberware": {"price": [0, 1e8], "star": [1, 10], "rarity": [1, 5]},
 	"research": {"cost": [0, 1e8], "hours": [1, 1000]},
 	"tutorial": {"n": [1, 1e9]}, "achievements": {"n": [1, 1e9], "money": [0, 1e8], "rep": [0, 1e8]},
 }
@@ -82,6 +82,7 @@ static func validate(tables: Dictionary, check_assets: bool = true) -> PackedStr
 		var where := "jobs.json:" + String(j["id"])
 		if not ["combat", "hack", "social"].has(j.get("power")):
 			errors.append(where + ".power: 未知战力类型")
+		_map(errors, where, "growth", j.get("growth", {}), ["body", "reflex", "tech", "intelligence", "cool"])
 		_map(errors, where, "bias", j.get("bias", {}), ["body", "reflex", "tech", "intelligence", "cool"])
 		if check_assets:
 			var folder := "res://assets/characters/%s/" % j.get("sprite", j["id"])
@@ -127,13 +128,16 @@ static func validate(tables: Dictionary, check_assets: bool = true) -> PackedStr
 				errors.append(where + ".power: 未知战力类型")
 			if table == "bosses" and not ["smash", "hack", "stealth", "swarm", "glitch"].has(row.get("kind")):
 				errors.append(where + ".kind: 未知 Boss 类型")
-			if table == "cyberware" and not ["neural", "ocular", "os", "skeletal", "leg", "dermal", "arm"].has(row.get("slot")):
+			if table == "cyberware" and not ["neural", "body", "limbs"].has(row.get("slot")):
 				errors.append(where + ".slot: 未知义体槽")
 			if table == "jobs":
-				for field in ["injury", "reward", "rep"]:
-					var value = row.get(field, 1.0)
-					if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0.0:
-						errors.append(where + "." + field + ": 非法倍率")
+				if not ["combat_gig", "resilient", "heist_bonus", "fast_sabotage", "fixer_reward", "media_rep"].has(row.get("passive")):
+					errors.append(where + ".passive: 未知职业被动")
+				var growth = row.get("growth")
+				if not growth is Dictionary or growth.size() != 2:
+					errors.append(where + ".growth: 必须指定两项成长属性")
+				elif growth.values().any(func(value: Variant) -> bool: return not _integer(value, 1, 10)):
+					errors.append(where + ".growth: 成长必须为 1–10 的整数")
 	for theme in ids["themes"]:
 		for field in ["neon", "base", "dark"]:
 			if not ids["themes"][theme].get(field) is String:

@@ -52,7 +52,7 @@ func run(main) -> int:
 	resident.cell = Vector2i(0, 3)
 	resident.pos = Vector2(resident.cell)
 	resident.state = Resident.State.IDLE
-	resident.needs = {"hunger": 10.0, "fun": 100.0, "health": 100.0, "cyberware": 100.0}
+	resident.needs = {"hunger": 10.0, "fun": 100.0, "health": 100.0}
 	_expect(resident._pick_facility(Game, "hunger") == 1, "unreachable best shop skipped")
 	for i in 240:
 		resident.step(Game)
@@ -61,27 +61,26 @@ func run(main) -> int:
 	_expect(int(Game.buildings[1]["visits"]) > 0 and float(resident.needs["hunger"]) > 10.0, "resident reaches reachable shop and consumes")
 
 	_fresh()
-	Game.build("fight_cage", 2, 2)
 	Game.set_speed(0)
 	var rid := int(Game.residents[0].id)
-	_expect(Game.train_stat(rid, "body"), "training starts")
+	var gig_uid := int(Game.gig_board[0]["uid"])
+	_expect(Game.dispatch_gig(gig_uid, [rid]), "gig starts")
 	hud._open_tab("gig", false)
 	var page = hud._pages["gig"]
 	page.refresh()
 	await main.get_tree().process_frame
-	var found_training := false
+	var found_mission := false
 	for child in page._missions.get_children():
-		if child is Label and "训练" in child.text:
-			found_training = true
-	_expect(found_training, "training task renders in gig panel")
+		if child is Label and "剩" in child.text:
+			found_mission = true
+	_expect(found_mission, "active gig renders in mission panel")
 	var card = page._list.get_child(0)
-	Game.missions[0]["left"] = int(Game.missions[0]["left"]) - 1
+	Game.missions[0]["left"] -= 1
 	page.refresh()
 	_expect(page._list.get_child(0) == card and not card.is_queued_for_deletion(), "countdown preserves gig cards")
-	var before := int(Game.residents[0].stats["body"])
-	for i in Game.TRAIN_HOURS * Game.TICKS_PER_HOUR:
-		Game._tick_missions()
-	_expect(Game.missions.is_empty() and int(Game.residents[0].stats["body"]) > before, "training completes and restores resident")
+	Game.missions[0]["left"] = 1
+	Game._tick_missions()
+	_expect(Game.missions.is_empty() and Game.residents[0].state == Resident.State.IDLE, "gig completes and restores resident")
 	hud._slide_drawer(true, false)
 	_expect(is_equal_approx(hud._drawer.offset_right - hud._drawer.offset_left, 480.0), "drawer starts at 480px")
 	hud._slide_drawer(false, true)
@@ -123,9 +122,9 @@ func run(main) -> int:
 	_fresh()
 	var path := "user://tests/recovery/slot.json"
 	var first: Dictionary = Game.to_state()
-	first["v"] = 1
+	first["v"] = Save.CURRENT_VERSION
 	first["money"] = 111
-	_expect(Save.write_state(first, path), "v1 save writes and migrates")
+	_expect(Save.write_state(first, path), "current rules save writes")
 	var second: Dictionary = first.duplicate(true)
 	second["money"] = 222
 	_expect(Save.write_state(second, path), "atomic replace existing save")
@@ -134,7 +133,7 @@ func run(main) -> int:
 	file.store_string("{broken")
 	file.close()
 	var recovered := Save.read_state(path)
-	_expect(int(recovered.get("money", -1)) == 111 and int(recovered.get("v", 0)) == 2, "corrupt main recovers migrated backup")
+	_expect(int(recovered.get("money", -1)) == 111 and int(recovered.get("v", 0)) == Save.CURRENT_VERSION, "corrupt main recovers current rules backup")
 	_expect(Save.write_state(second, path), "saving after recovery succeeds")
 	_expect(int(Save._read_file(path + ".bak").get("money", -1)) == 111, "bad main never replaces valid backup")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

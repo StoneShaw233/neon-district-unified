@@ -1,5 +1,5 @@
 extends Control
-## 研究页（阶段 6）：黑客工作台回收/兑换 + 四条研究线。
+## 研究页（阶段 6）：黑客工作台出售废品 + 四条研究线。
 
 const UIStyle := preload("res://scripts/ui/ui_style.gd")
 
@@ -25,7 +25,7 @@ func invalidate() -> void:
 	_sig = ""
 
 func refresh() -> void:
-	var sig := "%d|%d|%d|%d|%d|" % [Game.star, Game.money, Game.junk, Game.knowledge, Game.research.size()]
+	var sig := "%d|%d|%d|%d|" % [Game.star, Game.money, Game.junk, Game.research.size()]
 	for dn in Game.research_done:
 		sig += String(dn) + ";"
 	for rk in Game.research.keys():
@@ -39,54 +39,21 @@ func _rebuild() -> void:
 	for c in _body.get_children():
 		c.queue_free()
 	_workbench()
-	_exchange()
 	_research_lines()
 
 func _workbench() -> void:
 	var head := UIStyle.hbox(6)
 	_body.add_child(head)
 	head.add_child(UIStyle.chip("赛博垃圾 ×%d" % Game.junk, Color(0.8, 0.7, 0.95)))
-	head.add_child(UIStyle.chip("知识点 %d" % Game.knowledge, Color(0.5, 0.9, 1.0)))
-	var re := UIStyle.make_button("回收 +%d 知识" % Game.JUNK_KNOWLEDGE, Color(0.6, 0.85, 1.0), Vector2(0, 28))
+	var re := UIStyle.make_button("出售废品 €%d" % Game.JUNK_SELL_PRICE, Color(0.6, 0.85, 1.0), Vector2(0, 28))
 	re.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	re.disabled = not Game.can_recycle_junk()
 	re.pressed.connect(func() -> void: Game.recycle_junk())
 	head.add_child(re)
 	if not Game._has_fid("hack_bench"):
 		var tip := UIStyle.label(11, UIStyle.DIM)
-		tip.text = "需要「黑客工作台」建筑才能回收与兑换"
+		tip.text = "需要「黑客工作台」建筑才能出售废品"
 		_body.add_child(tip)
-
-func _exchange() -> void:
-	if not Game._has_fid("hack_bench"):
-		return
-	_sect("兑换（武器 · 义体 · 强化剂）")
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	_body.add_child(grid)
-	for w: Dictionary in ConfigDB.weapon_list:
-		var wid := String(w["id"])
-		var cost := Game.knowledge_cost(int(w["price"]))
-		grid.add_child(_ex_btn("%s · %d" % [String(w["name"]), cost], UIStyle.INK, func() -> void:
-			if Game.exchange_weapon(wid):
-				invalidate()
-		, not Game.can_exchange_weapon(wid)))
-	for cw: Dictionary in ConfigDB.cyberware_list:
-		var wid := String(cw["id"])
-		var cost := Game.knowledge_cost(int(cw["price"]))
-		grid.add_child(_ex_btn("义体·%s · %d" % [String(cw["name"]), cost], Color(0.5, 0.9, 0.72), func() -> void:
-			if Game.exchange_implant(wid):
-				invalidate()
-		, not Game.can_exchange_implant(wid)))
-	for st in ["body", "reflex", "tech", "intelligence", "cool"]:
-		var sid := String(st)
-		grid.add_child(_ex_btn("强化剂·%s · %d" % [STAT_TEXT[st], Game.KNOWLEDGE_STIM_COST], Color(0.95, 0.75, 0.9), func() -> void:
-			if Game.exchange_stim(sid):
-				invalidate()
-		, not Game.can_exchange_stim(sid)))
 
 func _research_lines() -> void:
 	_sect("研究（槽 %d/%d · 秘密服务器加速 ×%.0f%%）" % [
@@ -162,14 +129,6 @@ func _line(rl: Dictionary) -> PanelContainer:
 		)
 		row.add_child(go)
 	return card
-
-func _ex_btn(text: String, accent: Color, on_press: Callable, disabled: bool) -> Button:
-	var b := UIStyle.make_button(text, accent, Vector2(0, 26))
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.clip_text = true
-	b.disabled = disabled
-	b.pressed.connect(on_press)
-	return b
 
 func _sect(text: String) -> void:
 	var l := UIStyle.label(11, UIStyle.DIM)

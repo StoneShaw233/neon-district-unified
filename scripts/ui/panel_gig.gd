@@ -64,8 +64,6 @@ func _rebuild_missions() -> void:
 		match String(m["kind"]):
 			"boss":
 				what = "讨伐"
-			"train":
-				what = "训练「%s」" % Game.STAT_NAMES.get(String(m["stat"]), String(m["stat"]))
 			"gig":
 				what = String(m["gig"]["name"])
 		var line := UIStyle.label(12, Color(0.75, 0.92, 1.0))

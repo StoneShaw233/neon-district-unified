@@ -5,8 +5,6 @@ var rids: Array[int] = []
 var left: int
 var gig: Dictionary = {}
 var boss_id := ""
-var stat := ""
-var gain := 0
 
 func _init(raw: Dictionary) -> void:
 	kind = String(raw["kind"])
@@ -16,16 +14,10 @@ func _init(raw: Dictionary) -> void:
 	match kind:
 		"gig": gig = raw["gig"].duplicate(true)
 		"boss": boss_id = String(raw["boss_id"])
-		"train":
-			stat = String(raw["stat"])
-			gain = int(raw["gain"])
 
 func to_state() -> Dictionary:
 	var raw := {"kind": kind, "rids": rids.duplicate(), "left": left}
 	match kind:
 		"gig": raw["gig"] = gig.duplicate(true)
 		"boss": raw["boss_id"] = boss_id
-		"train":
-			raw["stat"] = stat
-			raw["gain"] = gain
 	return raw

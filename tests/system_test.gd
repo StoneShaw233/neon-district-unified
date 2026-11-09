@@ -1,6 +1,142 @@
 extends RefCounted
 ## 系统行为回归；只在 --selftest 入口加载，不随常规游戏执行。
 
+func selftest_simplified() -> int:
+	var result := [0, 0]
+	var expect := func(ok: bool, label: String) -> void:
+		result[0] += 1
+		if not ok:
+			result[1] += 1
+			print("SIMPLIFIED FAIL: " + label)
+	Game.new_game()
+	Game.at_menu = false
+	Game.set_speed(0)
+	expect.call(ConfigDB.job_list.size() == 6, "six professions available")
+	var routes := {}
+	for r in Game.residents:
+		routes[r.power_key] = true
+	expect.call(routes.has_all(["combat", "hack", "social"]), "starting team covers all routes")
+	var r = Game.residents[0]
+	for job in ConfigDB.job_list:
+		r.job_id = job["id"]
+		r.level = 1
+		r.xp = 0
+		for stat in r.stats:
+			r.stats[stat] = 20
+		Game._grant_xp(r, 30)
+		expect.call(r.level == 2, "level up " + r.job_id)
+		for stat in r.stats:
+			expect.call(r.stats[stat] == 20 + int(job["growth"].get(stat, 0)), "profession growth " + r.job_id + ":" + stat)
+	Game._grant_xp(r, 1000000)
+	expect.call(r.level == 10 and r.xp == 0, "large XP capped at level 10")
+	var max_stats: Dictionary = r.stats.duplicate()
+	Game._grant_xp(r, 1000000)
+	expect.call(r.stats == max_stats and r.xp == 0, "max level cannot keep growing")
+	Game.star = 3
+	Game.money = 100000
+	Game.rep = 0
+	r.state = Resident.State.AWAY
+	expect.call(not Game.can_change_job(r.id), "no job change while away")
+	r.state = Resident.State.IDLE
+	r.injured_until = Game.tick + 20
+	expect.call(not Game.can_change_job(r.id), "no job change while injured")
+	r.injured_until = 0
+	Game.money = Game.JOB_CHANGE_COST - 1
+	expect.call(not Game.change_job(r.id, "fixer"), "job change requires funds")
+	Game.money = 100000
+	for jid in ["solo", "fixer", "netrunner", "street_samurai", "techie", "media"]:
+		var before_money := Game.money
+		var old_stats: Dictionary = r.stats.duplicate()
+		expect.call(Game.change_job(r.id, jid), "switch profession " + jid)
+		expect.call(Game.money == before_money - Game.JOB_CHANGE_COST and Game.rep == 0, "only money charged")
+		expect.call(r.stats == old_stats and r.level == 10, "base growth kept")
+		expect.call(r.passive_ids() == [ConfigDB.jobs[jid]["passive"]], "only current passive survives")
+	var duplicate = Game.residents[1]
+	duplicate.job_id = "media"
+	expect.call(is_equal_approx(Game.team_rep_mult([r.id, duplicate.id]), 1.2), "media team effect does not stack")
+	duplicate.job_id = "fixer"
+	r.job_id = "fixer"
+	expect.call(is_equal_approx(Game.team_reward_mult([r.id, duplicate.id]), 1.15), "fixer reward does not stack")
+	r.job_id = "street_samurai"
+	duplicate.job_id = "street_samurai"
+	var base := Game.team_power([r.id, duplicate.id], "combat")
+	expect.call(Game.gig_team_power([r.id, duplicate.id], "combat") == int(round(base * 1.15)), "samurai preview applies once")
+	r.job_id = "netrunner"
+	duplicate.job_id = "netrunner"
+	base = Game.team_power([r.id, duplicate.id], "hack")
+	expect.call(Game.gig_team_power([r.id, duplicate.id], "hack") == int(round(base * 1.15)), "netrunner preview applies once")
+	Game.warehouse.clear()
+	for wid in ["memory_boost", "synth_lungs", "fortified_ankles", "reflex_tuner"]:
+		Game.warehouse[wid] = 1
+		var money_before := Game.money
+		expect.call(Game.install_implant(r.id, wid), "install or replace " + wid)
+		expect.call(Game.money == money_before, "free installation")
+	expect.call(r.implants.size() == 3 and r.implants.has_all(["neural", "body", "limbs"]), "three slots")
+	expect.call(Game.warehouse["memory_boost"] == 1 and r.implant_bonus("intelligence") == 0, "replaced implant returned and inactive")
+	var state := Game.to_state()
+	expect.call(Game.from_state(state), "three slots load correctly")
+	r = Game.resident_by_id(r.id)
+	expect.call(r.implants.size() == 3 and r.implant_bonus("body") == 8, "equipped bonuses survive load")
+	r.state = Resident.State.AWAY
+	expect.call(not Game.unequip_implant(r.id, "body"), "cannot alter away resident implants")
+	r.state = Resident.State.IDLE
+	expect.call(Game.unequip_implant(r.id, "body") and Game.warehouse["synth_lungs"] == 1, "unequip returns inventory")
+	var Save := preload("res://scripts/core/save_game.gd")
+	var bad := Game.to_state()
+	bad["residents"][0]["implants"]["body"] = {"id": "memory_boost"}
+	expect.call(Save.migrate(bad).is_empty(), "reject implant in wrong slot")
+	bad = Game.to_state()
+	bad["residents"][0]["implants"]["neural"]["dur"] = 0
+	expect.call(Save.migrate(bad).is_empty(), "reject obsolete durability field")
+	for version in [1, 2]:
+		bad = Game.to_state()
+		bad["v"] = version
+		expect.call(Save.migrate(bad).is_empty(), "old rule version cannot silently load")
+	r.job_id = "fixer"
+	Game.boss = {"id": "berserk", "kind": "smash", "name": "test", "power": 1, "pay": 100, "rep": 10}
+	var money_before_boss := Game.money
+	var rep_before_boss := Game.rep
+	var Mission := preload("res://scripts/sim/mission_record.gd")
+	Game._resolve_boss([r.id], Mission.new({"kind": "boss", "boss_id": "berserk", "rids": [r.id], "left": 0}))
+	expect.call(Game.money == money_before_boss + 100 and Game.rep == rep_before_boss + 10, "gig profession rewards do not modify boss rewards")
+	r.job_id = "solo"
+	Game._hurt_team([r.id], 1.0, 10, false)
+	expect.call(r.injured_until == Game.tick + 10, "gig injury passive does not modify boss injuries")
+	r.injured_until = 0
+	var path := "user://tests/simplified-legacy/slot.json"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
+	for suffix in ["", ".bak", ".legacy-v2.json", ".bak.legacy-v1.json"]:
+		if FileAccess.file_exists(path + suffix):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
+	var legacy := "{\"v\":2,\"money\":123,\"old_data\":\"preserve\"}"
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(legacy)
+	file.close()
+	file = FileAccess.open(path + ".bak", FileAccess.WRITE)
+	file.store_string("{\"v\":1,\"money\":99}")
+	file.close()
+	expect.call(not Save.legacy_message(path).is_empty() and Save.read_state(path).is_empty(), "old save has explicit restart notice")
+	expect.call(Save.write_state(Game.to_state(), path), "new save succeeds after legacy backup")
+	expect.call(FileAccess.get_file_as_string(path + ".legacy-v2.json") == legacy, "legacy main preserved byte for byte")
+	expect.call(FileAccess.file_exists(path + ".bak.legacy-v1.json"), "legacy backup also preserved")
+	expect.call(Save.legacy_message(path).is_empty(), "valid new save removes restart notice")
+	expect.call(Save.write_state(Game.to_state(), path), "repeated save succeeds without new backup names")
+	expect.call(FileAccess.get_file_as_string(path + ".legacy-v2.json") == legacy, "repeated save keeps original legacy snapshot")
+	Game.new_game()
+	Game.at_menu = false
+	Game.set_speed(1)
+	Game._process(0.25)
+	expect.call(Game.tick == 1, "one tick per quarter second at 1x")
+	Game.set_speed(0)
+	Game.tick = 20
+	expect.call(Game.hour_of_day() == 1, "20 ticks per hour")
+	Game.tick = 120
+	expect.call(Game.hour_of_day() == 6 and Game.period() == 1, "six hour periods")
+	Game.tick = 480
+	expect.call(Game.day() == 2 and Game.hour_of_day() == 0, "24 hour day wraps correctly")
+	print("SIMPLIFIED TOTAL: %d checks, %d failures" % result)
+	return result[1]
+
 func _test_legend_building(fid: String, gx: int, gy: int) -> void:
 	var f: Dictionary = ConfigDB.get_facility(fid)
 	Game.buildings.append({
@@ -19,49 +155,37 @@ func _test_legend_building(fid: String, gx: int, gy: int) -> void:
 ## 年度大赏：收入最高的建筑 + 讨伐贡献最高的居民，各发一笔奖金。
 func selftest_stage2() -> int:
 	var fails := 0
-	if ConfigDB.job_list.size() != 16:
-		print("STAGE2 FAIL: job_list=%d (want 16)" % ConfigDB.job_list.size())
+	Game.new_game()
+	if ConfigDB.job_list.size() != 6:
+		print("STAGE2 FAIL: expected six professions")
 		fails += 1
-	if Game.residents.is_empty():
-		print("STAGE2 FAIL: no residents")
-		fails += 1
-		return maxi(1, fails)
 	var r = Game.residents[0]
 	Game._grant_xp(r, 99999)
-	if int(r.level) < Game.MASTERY_LEVEL or int(r.level) > Game.MAX_RESIDENT_LEVEL:
-		print("STAGE2 FAIL: level=%d" % int(r.level))
+	if r.level != 10 or r.xp != 0:
+		print("STAGE2 FAIL: level cap / excess XP")
 		fails += 1
-	if r.mastered.size() != 1 or String(r.mastered[0]) != String(r.job_id):
-		print("STAGE2 FAIL: mastered=%s job=%s" % [str(r.mastered), String(r.job_id)])
+	Game.star = 2
+	if Game.can_change_job(r.id):
+		print("STAGE2 FAIL: job change before star 3")
 		fails += 1
-	Game.add_rep(500)
-	var old_id := String(r.job_id)
-	var money_before := Game.money
-	var rep_before := Game.rep
-	var new_id := "solo" if old_id != "solo" else "merc"
-	if not Game.change_job(int(r.id), new_id):
-		print("STAGE2 FAIL: change_job refused")
+	Game.star = 3
+	var before := Game.money
+	var reputation := Game.rep
+	var stats: Dictionary = r.stats.duplicate()
+	if not Game.change_job(r.id, "fixer") or Game.money != before - Game.JOB_CHANGE_COST or Game.rep != reputation:
+		print("STAGE2 FAIL: job change conditions or cost")
 		fails += 1
-	if money_before - Game.money != Game.JOB_CHANGE_COST or rep_before - Game.rep != Game.JOB_CHANGE_REP:
-		print("STAGE2 FAIL: cost mismatch m=%d r=%d" % [money_before - Game.money, rep_before - Game.rep])
-		fails += 1
-	if not r.mastered.has(old_id):
-		print("STAGE2 FAIL: old passive not kept")
+	if r.level != 10 or r.stats != stats or r.has_passive("combat_gig") or not r.has_passive("fixer_reward"):
+		print("STAGE2 FAIL: job change keeps old passive or changes base stats")
 		fails += 1
 	var state := Game.to_state()
-	Game.from_state(state)
-	var r2 = Game.resident_by_id(int(r.id))
-	if r2 == null or r2.mastered.size() != r.mastered.size() or r2.level != r.level:
+	if not Game.from_state(state) or Game.to_state() != state:
 		print("STAGE2 FAIL: save/load roundtrip")
 		fails += 1
 	if fails == 0:
-		print("STAGE2 PASS: jobs=%d level=%d mastered=%s" % [
-			ConfigDB.job_list.size(), int(r2.level), str(r2.mastered)])
-	else:
-		print("STAGE2 FAIL: %d 项失败" % fails)
+		print("STAGE2 PASS: six jobs / level 10 / current passive / paid job change")
 	return fails
 
-## 自动化自检（阶段 11）：委托 25 条、id 不重复、五大类都有 1 星入门委托。
 func selftest_stage11() -> int:
 	var fails := 0
 	if ConfigDB.gig_templates.size() != 25:
@@ -131,123 +255,49 @@ func selftest_stage4() -> int:
 ## 自动化自检（阶段 5）：义体购买/安装/耐久/维护、垃圾赠礼、强化剂、掉落、存档。
 func selftest_stage5() -> int:
 	var fails := 0
-	if ConfigDB.cyberware_list.size() != 12:
-		print("STAGE5 FAIL: cyberware=%d (want 12)" % ConfigDB.cyberware_list.size())
-		fails += 1
+	Game.new_game()
 	Game.star = 5
-	Game.add_money(5000)
-	if not Game.build("underground_clinic", 18, 0):
-		print("STAGE5 FAIL: build clinic")
-		fails += 1
-	if not Game.build("cyberware_shop", 18, 2):
-		print("STAGE5 FAIL: build cyberware_shop")
-		fails += 1
-	if not Game.buy_implant("kiroshi_mk1"):
-		print("STAGE5 FAIL: buy kiroshi_mk1 refused")
-		fails += 1
+	Game.money = 10000
+	Game.build("underground_clinic", 18, 0)
+	Game.build("cyberware_shop", 18, 2)
 	var r = Game.residents[0]
-	var before: int = r.power("combat")
-	if not Game.install_implant(int(r.id), "kiroshi_mk1"):
-		print("STAGE5 FAIL: install refused")
+	if ConfigDB.cyberware_list.size() != 6 or not Game.buy_implant("memory_boost") or not Game.install_implant(r.id, "memory_boost"):
+		print("STAGE5 FAIL: implant purchase / install")
 		fails += 1
-	if not r.implants.has("ocular") or r.implant_bonus("reflex") != 5 or r.power("combat") != before + 5:
-		print("STAGE5 FAIL: install effect bon=%d combat %d->%d" % [r.implant_bonus("reflex"), before, r.power("combat")])
+	Game.warehouse["reflex_tuner"] = 1
+	if not Game.install_implant(r.id, "reflex_tuner") or r.implant_bonus("intelligence") != 0 or r.implant_bonus("reflex") != 10 or Game.warehouse["memory_boost"] != 1:
+		print("STAGE5 FAIL: replacing implant returns old item and replaces bonus")
 		fails += 1
-	r.implants["ocular"]["dur"] = 1
-	if not Game.repair_implants(int(r.id)):
-		print("STAGE5 FAIL: repair refused")
+	if not Game.unequip_implant(r.id, "neural") or not r.implants.is_empty() or Game.warehouse["reflex_tuner"] != 1:
+		print("STAGE5 FAIL: unequip")
 		fails += 1
-	if int(r.implants["ocular"]["dur"]) != 6:
-		print("STAGE5 FAIL: repair dur=%d" % int(r.implants["ocular"]["dur"]))
-		fails += 1
-	Game._award_junk(2)
-	var hunger_before := float(r.needs["hunger"])
-	if not Game.gift(int(r.id)):
-		print("STAGE5 FAIL: gift refused")
-		fails += 1
-	if Game.junk != 1 or float(r.needs["hunger"]) <= hunger_before:
-		print("STAGE5 FAIL: gift effect junk=%d" % Game.junk)
-		fails += 1
-	Game.stims["body"] = 2
-	var body_before := int(r.stats["body"])
-	if not Game.use_stim(int(r.id), "body"):
-		print("STAGE5 FAIL: use_stim refused")
-		fails += 1
-	if int(r.stats["body"]) != body_before + 1 or int(Game.stims.get("body", 0)) != 1:
-		print("STAGE5 FAIL: stim effect")
-		fails += 1
-	var wh_before := 0
-	for k in Game.warehouse.keys():
-		wh_before += int(Game.warehouse[k])
-	Game._award_implant_drop()
-	var wh_after := 0
-	for k in Game.warehouse.keys():
-		wh_after += int(Game.warehouse[k])
-	if wh_after != wh_before + 1:
-		print("STAGE5 FAIL: implant drop")
+	Game.install_implant(r.id, "memory_boost")
+	Game.junk = 2
+	r.needs["hunger"] = 10.0
+	if not Game.gift(r.id) or Game.junk != 1 or r.needs["hunger"] != 35.0:
+		print("STAGE5 FAIL: gift")
 		fails += 1
 	var state := Game.to_state()
-	Game.from_state(state)
-	var r2 = Game.resident_by_id(int(r.id))
-	if r2 == null or not r2.implants.has("ocular") or int(r2.implants["ocular"]["dur"]) != 6 \
-		or Game.junk != 1 or int(Game.stims.get("body", 0)) != 1:
-		print("STAGE5 FAIL: save/load roundtrip")
+	if not Game.from_state(state) or Game.residents[0].implants != {"neural": {"id": "memory_boost"}}:
+		print("STAGE5 FAIL: implant save/load")
 		fails += 1
 	if fails == 0:
-		print("STAGE5 PASS: cyberware=12 安装/维护/赠礼/强化剂/掉落/存档正常")
-	else:
-		print("STAGE5 FAIL: %d 项失败" % fails)
+		print("STAGE5 PASS: six implants / replace / unequip / gifts / save")
 	return fails
 
-## 自动化自检（阶段 7）：训练场地门槛、费用、离城、格斗笼加成、结算。
 func selftest_stage7() -> int:
 	var fails := 0
-	var r = Game.residents[0]
-	# 开局城镇已有酒吧/黑客巢穴，所以只用「体质/反应」验证无建筑时的拒绝
-	#（体/反需要擂台或格斗笼，城镇里都没有）。
-	if Game.can_train(int(r.id), "body") or Game.can_train(int(r.id), "reflex"):
-		print("STAGE7 FAIL: training allowed without buildings")
+	if Game.TICKS_PER_DAY != Game.TICKS_PER_HOUR * 24 or Game.TICKS_PER_PERIOD != Game.TICKS_PER_HOUR * 6 or not is_equal_approx(float(Game.TICKS_PER_DAY) / Game.TPS, 120.0):
+		print("STAGE7 FAIL: clock conversion")
 		fails += 1
-	Game.star = 2
-	Game.add_money(2000)
-	if not Game.build("fight_cage", 18, 8):
-		print("STAGE7 FAIL: build fight_cage")
+	if Game.has_method("train_stat") or Game.has_method("repair_implants") or Game.has_method("exchange_stim"):
+		print("STAGE7 FAIL: retired APIs still active")
 		fails += 1
-	if not Game.can_train(int(r.id), "body"):
-		print("STAGE7 FAIL: body training should be allowed with fight_cage")
-		fails += 1
-	var money_before := Game.money
-	var body_before := int(r.stats["body"])
-	if not Game.train_stat(int(r.id), "body"):
-		print("STAGE7 FAIL: train_stat refused")
-		fails += 1
-	if money_before - Game.money != Game.TRAIN_COST or r.state != Resident.State.AWAY:
-		print("STAGE7 FAIL: cost/away state")
-		fails += 1
-	if Game.can_train(int(r.id), "reflex"):
-		print("STAGE7 FAIL: training while already training")
-		fails += 1
-	for m in Game.missions:
-		if String(m["kind"]) == "train":
-			m["left"] = 1
-	Game._tick_missions()
-	var expect_body: int = mini(100, body_before + 3)
-	if int(r.stats["body"]) != expect_body or r.state != Resident.State.IDLE:
-		print("STAGE7 FAIL: gain/state body %d->%d state=%d (want %d)" % [body_before, int(r.stats["body"]), r.state, expect_body])
-		fails += 1
-	var state := Game.to_state()
-	Game.from_state(state)
-	var r2 = Game.resident_by_id(int(r.id))
-	if r2 == null or int(r2.stats["body"]) != expect_body:
-		print("STAGE7 FAIL: save/load roundtrip")
-		fails += 1
+	# Stage 8 relies on stage 6's existing layout. Do not reset that fixture.
 	if fails == 0:
-		print("STAGE7 PASS: 场地门槛/费用/离城/格斗笼+3/结算/存档正常")
-	else:
-		print("STAGE7 FAIL: %d 项失败" % fails)
+		print("STAGE7 PASS: 120 seconds/day, 24 hours/day, retired systems removed")
 	return fails
 
-## 自动化自检（阶段 8）：相性数据驱动/贴邻激活/发现/收入倍率、区域职业加成、全局效果、存档。
 func selftest_stage8() -> int:
 	var fails := 0
 	if ConfigDB.combos.size() != 5:
@@ -283,13 +333,13 @@ func selftest_stage8() -> int:
 	if absf(Game.fun_decay_scale(Vector2i(13, 11)) - 0.5) > 0.001 or absf(Game.fun_decay_scale(Vector2i(0, 0)) - 1.0) > 0.001:
 		print("STAGE8 FAIL: akihabara fun decay scale")
 		fails += 1
-	# 区域职业加成：netrunner 站到地下主题建筑旁，tech/intelligence 各 +4（战力 +8）。
+	# 居民位置不改变战力：netrunner 站到地下主题建筑旁，tech/intelligence 各 +4（战力 +8）。
 	var rnr = Game.residents[2]
 	rnr.cell = Vector2i(12, 9)
 	var far_power: int = Game.battle_power(rnr, "hack")
 	rnr.cell = Vector2i(2, 11)
 	var near_power: int = Game.battle_power(rnr, "hack")
-	if Game.region_job_bonus(rnr, "tech") != 4 or Game.region_job_bonus(rnr, "intelligence") != 4 or near_power - far_power < 8:
+	if near_power != far_power:
 		print("STAGE8 FAIL: region job bonus %d -> %d" % [far_power, near_power])
 		fails += 1
 	var state := Game.to_state()
@@ -298,7 +348,7 @@ func selftest_stage8() -> int:
 		print("STAGE8 FAIL: save/load roundtrip")
 		fails += 1
 	if fails == 0:
-		print("STAGE8 PASS: 相性读表/贴邻激活/发现/倍率 + 区域职业加成/全局效果/存档正常")
+		print("STAGE8 PASS: 相性读表/贴邻激活/发现/倍率 + 居民位置不改变战力/全局效果/存档正常")
 	else:
 		print("STAGE8 FAIL: %d 项失败" % fails)
 	return fails
@@ -411,20 +461,10 @@ func selftest_stage10() -> int:
 	if Game.maxed_building_count() < 1:
 		print("STAGE10 FAIL: maxed count")
 		fails += 1
-	# 全职业精通：直接给 0 号居民塞 16 个精通。
 	var r = Game.residents[0]
-	r.mastered = []
-	for j: Dictionary in ConfigDB.job_list:
-		r.mastered.append(String(j["id"]))
-	if Game.top_mastery_count() != 16:
-		print("STAGE10 FAIL: top mastery=%d" % Game.top_mastery_count())
-		fails += 1
-	# 新门槛字段的判定。
-	if not Game._meets_req({"star": 10, "gigs": 0, "bosses": 0, "rep": 0, "buildings": 0, "mastery": 16}):
-		print("STAGE10 FAIL: _meets_req mastery")
-		fails += 1
-	if Game._meets_req({"star": 10, "gigs": 0, "bosses": 0, "rep": 0, "buildings": 0, "mastery": 17}):
-		print("STAGE10 FAIL: _meets_req over-mastery")
+	r.level = 10
+	if Game.highest_resident_level() != 10 or not Game._meets_req({"resident_level": 10}) or Game._meets_req({"resident_level": 11}):
+		print("STAGE10 FAIL: resident level condition")
 		fails += 1
 	# t5 与存档。
 	Game.t5_gigs_done = 3
@@ -434,7 +474,7 @@ func selftest_stage10() -> int:
 		print("STAGE10 FAIL: t5 save/load")
 		fails += 1
 	if fails == 0:
-		print("STAGE10 PASS: 星级6-10/人数上限/开局城镇/满级精通/存档正常")
+		print("STAGE10 PASS: 星级6-10/人数上限/开局城镇/等级条件/存档正常")
 	else:
 		print("STAGE10 FAIL: %d 项失败" % fails)
 	return fails
@@ -442,63 +482,19 @@ func selftest_stage10() -> int:
 ## 自动化自检（阶段 12）：意见气泡/年度大赏/周目保留/存档。
 func selftest_stage12() -> int:
 	var fails := 0
-	# 意见气泡：需求低 → 短句。
-	var r0 = Game.residents[0]
-	r0.needs["hunger"] = 10.0
+	var r = Game.residents[0]
+	r.needs["hunger"] = 10.0
 	Game._refresh_complaints()
-	if String(Game._complaints.get(int(r0.id), "")) != "饿坏了":
-		print("STAGE12 FAIL: complaint text=%s" % String(Game._complaints.get(int(r0.id), "")))
+	if Game.complaint_text(r.id) != "饿坏了":
+		print("STAGE12 FAIL: complaint feedback")
 		fails += 1
-	r0.needs["hunger"] = 80.0
-	# 年度大赏。
-	Game.new_game()
-	if not Game.build("neon_noodle", 2, 2):
-		print("STAGE12 FAIL: build noodle for awards")
-		fails += 1
-	var idx0 := Game.index_of_bid(Game.bid_at(Vector2i(2, 2)))
-	Game.buildings[idx0]["income_acc"] = 999
-	Game.residents[0].boss_acc = 3
-	var m0 := Game.money
-	var rep0 := Game.rep
-	Game._yearly_awards()
-	if Game.money != m0 + 500 or Game.rep != rep0 + 160 or int(Game.buildings[idx0].get("income_acc", 0)) != 0 or int(Game.residents[0].boss_acc) != 0:
-		print("STAGE12 FAIL: yearly awards")
-		fails += 1
-	# 周目：保留 2 件物品 + 1 名居民（属性/等级/精通）。
-	var keep_name := String(Game.residents[1].rname)
-	Game.residents[1].level = 12
-	Game.residents[1].stats["body"] = 66
-	Game.residents[1].mastered = ["solo", "fixer"]
-	Game.warehouse["knife"] = 3
-	Game.warehouse["smg_mk1"] = 2
-	if not Game.start_new_cycle(["knife", "smg_mk1"], int(Game.residents[1].id)):
-		print("STAGE12 FAIL: cycle refused")
-		fails += 1
-	if Game.money != 5000 or Game.star != 1 or Game.buildings.size() != 0 or Game.residents.size() != 8:
-		print("STAGE12 FAIL: cycle reset")
-		fails += 1
-	if int(Game.warehouse.get("knife", 0)) != 1 or int(Game.warehouse.get("smg_mk1", 0)) != 1:
-		print("STAGE12 FAIL: cycle items")
-		fails += 1
-	var kept = null
-	for r in Game.residents:
-		if String(r.rname) == keep_name:
-			kept = r
-	if kept == null or int(kept.level) != 12 or int(kept.stats["body"]) != 66 or kept.mastered.size() != 2:
-		print("STAGE12 FAIL: cycle resident")
-		fails += 1
-	var state := Game.to_state()
-	Game.from_state(state)
-	if int(Game.warehouse.get("knife", 0)) != 1 or Game.buildings.size() != 0:
-		print("STAGE12 FAIL: cycle save/load")
+	if Game.has_method("start_new_cycle") or Game.has_method("_yearly_awards") or EventBus.has_signal("cycle_ready"):
+		print("STAGE12 FAIL: retired cycles still reachable")
 		fails += 1
 	if fails == 0:
-		print("STAGE12 PASS: 意见气泡/年度大赏/周目保留/存档正常")
-	else:
-		print("STAGE12 FAIL: %d 项失败" % fails)
+		print("STAGE12 PASS: complaints retained, annual awards and NG+ removed")
 	return fails
 
-## 自动化自检（建筑效果收尾）：12 栋未实装设施的效果 + 武器店三档门槛。
 func selftest_buildings() -> int:
 	var fails := 0
 	# 把 12 栋临时标成实装（仅测试进程内），否则 can_build 锁 99 星。
@@ -955,13 +951,12 @@ func selftest_stage6() -> int:
 	if Game.research_slots() != 1 or absf(Game.research_speed_mult() - 0.8) > 0.001:
 		print("STAGE6 FAIL: slots=%d speed=%.2f" % [Game.research_slots(), Game.research_speed_mult()])
 		fails += 1
+	var junk_before := Game.junk
 	Game._award_junk(2)
+	var before_sale := Game.money
 	Game.recycle_junk()
-	if not Game.recycle_junk() or Game.knowledge != 20:
-		print("STAGE6 FAIL: recycle knowledge=%d" % Game.knowledge)
-		fails += 1
-	if not Game.exchange_stim("body") or Game.knowledge != 0:
-		print("STAGE6 FAIL: exchange stim")
+	if not Game.recycle_junk() or Game.money != before_sale + 2 * Game.JUNK_SELL_PRICE:
+		print("STAGE6 FAIL: junk sale")
 		fails += 1
 	if not Game.can_start_research("underground_engineering"):
 		print("STAGE6 FAIL: research prereq not met")
@@ -982,11 +977,11 @@ func selftest_stage6() -> int:
 		fails += 1
 	var state := Game.to_state()
 	Game.from_state(state)
-	if Game.knowledge != 0 or not Game.research_done.has("underground_engineering"):
+	if Game.junk != junk_before or not Game.research_done.has("underground_engineering"):
 		print("STAGE6 FAIL: save/load roundtrip")
 		fails += 1
 	if fails == 0:
-		print("STAGE6 PASS: 研究槽/前置/加速/提前解锁 + 工作台回收兑换/存档正常")
+		print("STAGE6 PASS: 研究槽/前置/加速/提前解锁 + 工作台出售废品/存档正常")
 	else:
 		print("STAGE6 FAIL: %d 项失败" % fails)
 	return fails

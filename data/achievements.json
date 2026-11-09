@@ -14,7 +14,6 @@
     { "id": "gig_60", "name": "委托达人", "desc": "完成 60 条委托", "check": "gigs", "n": 60, "money": 3000, "rep": 150 },
     { "id": "rich", "name": "富甲一方", "desc": "现金达到 €100,000", "check": "money", "n": 100000, "money": 0, "rep": 200 },
     { "id": "maxed_10", "name": "满级街区", "desc": "10 栋设施升到满级", "check": "maxed", "n": 10, "money": 3000, "rep": 150 },
-    { "id": "mastery_16", "name": "全职业精通", "desc": "一名居民精通 16 个职业", "check": "mastery", "n": 16, "money": 4000, "rep": 200 },
     { "id": "ruins_50", "name": "旧城改造", "desc": "清理 50 格废墟", "check": "ruins", "n": 50, "money": 1500, "rep": 60 },
     { "id": "land_5", "name": "地产大亨", "desc": "征地扩张 5 次", "check": "expansions", "n": 5, "money": 2000, "rep": 100 },
     { "id": "land_12", "name": "城市建筑师", "desc": "征地扩张 12 次", "check": "expansions", "n": 12, "money": 5000, "rep": 250 }

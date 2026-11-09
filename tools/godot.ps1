@@ -2,7 +2,7 @@
     [ValidateSet('Play', 'Validate', 'Benchmark', 'Export')][string]$Mode = 'Play',
     [string]$GodotExe = $env:GODOT_EXE,
     [ValidateRange(1, 1800)][int]$CheckTimeoutSeconds = 180,
-    [string]$OutputDir = 'D:\VibeCoding\ChatGPT\霓虹街区发布\v0.5.1'
+    [string]$OutputDir = 'D:\VibeCoding\ChatGPT\霓虹街区发布\v0.6.0'
 )
 
 $ErrorActionPreference = 'Stop'

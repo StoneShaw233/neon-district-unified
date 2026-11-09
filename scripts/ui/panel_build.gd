@@ -132,8 +132,8 @@ func _find_filters() -> Array:
 func _function_tag(f: Dictionary) -> String:
 	var bits := PackedStringArray()
 	var sat: Dictionary = f.get("satisfy", {})
-	var sat_text := {"hunger": "解决饥饿", "fun": "解决娱乐", "health": "看病", "cyberware": "修义体"}
-	for k in ["hunger", "fun", "health", "cyberware"]:
+	var sat_text := {"hunger": "解决饥饿", "fun": "解决娱乐", "health": "看病"}
+	for k in ["hunger", "fun", "health"]:
 		if float(sat.get(k, 0.0)) > 0.0:
 			bits.append(String(sat_text[k]))
 	match String(f.get("tag", "")):

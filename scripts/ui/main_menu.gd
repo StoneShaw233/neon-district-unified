@@ -13,6 +13,7 @@ var _load: Button
 var _full: Button
 var _vsync: Button
 var _volume: HSlider
+var _legacy_hint: Label
 var _volume_label: Label
 var _fullscreen := false
 var _vsync_on := true
@@ -107,7 +108,15 @@ func _refresh() -> void:
 	_continue.disabled = not playing
 	var has: bool = Game.has_save()
 	_load.disabled = not has
-	_load.text = "读档" if has else "读档（没有存档）"
+	var legacy := Game._Save.legacy_message()
+	_load.text = "读档" if has else ("旧版存档 · 需新游戏" if not legacy.is_empty() else "读档（没有存档）")
+	if _legacy_hint == null:
+		_legacy_hint = UIStyle.label(12, UIStyle.GOLD)
+		_legacy_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_legacy_hint.custom_minimum_size.x = 300
+		_home.add_child(_legacy_hint)
+	_legacy_hint.text = legacy
+	_legacy_hint.visible = not legacy.is_empty()
 	_full.text = "显示：全屏" if _fullscreen else "显示：窗口"
 	_vsync.text = "垂直同步：开" if _vsync_on else "垂直同步：关"
 	_volume_label.text = "主音量  %d" % _volume_pct
@@ -132,7 +141,7 @@ func _on_continue() -> void:
 
 
 func _on_new() -> void:
-	if Game.has_save() or Game.session_started:
+	if Game.has_save() or not Game._Save.legacy_message().is_empty() or Game.session_started:
 		_home.visible = false
 		_settings.visible = false
 		_ask.visible = true

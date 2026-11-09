@@ -2,7 +2,8 @@ extends RefCounted
 ## 单存档位：先写临时文件再替换；损坏时自动读取有效备份。
 
 const PATH := "user://saves/slot1.json"
-const CURRENT_VERSION := 2
+const CURRENT_VERSION := 3
+const RULES := "simplified-v1"
 static var last_error := ""
 
 
@@ -27,6 +28,8 @@ static func write_state(state: Dictionary, path: String = "") -> bool:
 	var absolute := ProjectSettings.globalize_path(path)
 	if DirAccess.make_dir_recursive_absolute(absolute.get_base_dir()) != OK:
 		last_error = "无法创建存档目录"
+		return false
+	if not _backup_legacy(path):
 		return false
 	if not _write_json(path + ".tmp", payload) or _read_file(path + ".tmp").is_empty():
 		last_error = "无法写入或校验临时存档"
@@ -80,13 +83,16 @@ static func _integer(value: Variant, low: int = 0, high: int = 2147483647) -> bo
 static func _pair(value: Variant) -> bool:
 	return value is Array and value.size() == 2 and _number(value[0]) and _number(value[1])
 
-## v1 保留原状态并升级标识；拒绝未来格式、残缺数据与重复占格。
+## 精简规则使用新格式；旧规则不自动迁移，避免悄悄损失资产。
 static func migrate(raw: Dictionary) -> Dictionary:
-	if not _number(raw.get("v", 1)):
+	if not _integer(raw.get("v")):
 		return {}
-	var version := int(raw.get("v", 1))
-	if version < 1 or version > CURRENT_VERSION:
+	var version := int(raw["v"])
+	if version != CURRENT_VERSION or raw.get("rules") != RULES:
 		return {}
+	for retired in ["stims", "knowledge", "cycle_done"]:
+		if raw.has(retired):
+			return {}
 	for key in ["money", "tick"]:
 		if not _number(raw.get(key)):
 			return {}
@@ -95,7 +101,7 @@ static func migrate(raw: Dictionary) -> Dictionary:
 	for key in ["buildings", "residents"]:
 		if not raw.get(key) is Array:
 			return {}
-	for key in ["combos_found", "warehouse", "stims", "research", "tutorial", "achievements", "boss_kinds", "boss"]:
+	for key in ["combos_found", "warehouse", "research", "tutorial", "achievements", "boss_kinds", "boss"]:
 		if raw.has(key) and not raw[key] is Dictionary:
 			return {}
 	for key in ["ruins", "roads", "gig_board", "missions", "research_done"]:
@@ -153,11 +159,9 @@ static func migrate(raw: Dictionary) -> Dictionary:
 	for m in raw.get("missions", []):
 		if not m is Dictionary or not m.get("rids") is Array or not _number(m.get("left")):
 			return {}
-		if not ["gig", "boss", "train"].has(m.get("kind")):
+		if not ["gig", "boss"].has(m.get("kind")):
 			return {}
 		if m["kind"] == "gig" and not _valid_gig(m.get("gig")):
-			return {}
-		if m["kind"] == "train" and (not ["body", "reflex", "tech", "intelligence", "cool"].has(m.get("stat")) or not _number(m.get("gain"))):
 			return {}
 	for gig in raw.get("gig_board", []):
 		if not _valid_gig(gig):
@@ -170,19 +174,19 @@ static func migrate(raw: Dictionary) -> Dictionary:
 
 ## 所有加载路径先验证嵌套数据和引用，验证失败时不碰当前 Game。
 static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -> bool:
-	for key in ["rep", "tick", "gigs_done", "bosses_killed", "next_rid", "next_bid", "next_gig_uid", "junk", "knowledge", "lifetime_income", "buildings_moved", "expansions", "event_until", "broke_days", "low_sat_day", "ruins_cleared", "implants_installed", "t5_gigs_done"]:
+	for key in ["rep", "tick", "gigs_done", "bosses_killed", "next_rid", "next_bid", "next_gig_uid", "junk", "lifetime_income", "buildings_moved", "expansions", "event_until", "broke_days", "low_sat_day", "ruins_cleared", "implants_installed", "t5_gigs_done"]:
 		if raw.has(key) and not _integer(raw[key]):
 			return false
 	for key in ["event_kind", "event_name", "rng_seed", "rng_state"]:
 		if raw.has(key) and not raw[key] is String:
 			return false
-	for key in ["intro_boss", "cycle_done"]:
+	for key in ["intro_boss"]:
 		if raw.has(key) and not raw[key] is bool:
 			return false
 	for spec in [["star", 1, 10], ["speed", 0, 3], ["unlocked_w", 20, 50], ["unlocked_h", 15, 40]]:
 		if raw.has(spec[0]) and not _integer(raw[spec[0]], spec[1], spec[2]):
 			return false
-	for key in ["warehouse", "stims"]:
+	for key in ["warehouse"]:
 		for id in raw.get(key, {}):
 			if not _integer(raw[key][id]):
 				return false
@@ -202,23 +206,22 @@ static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -
 		if raw.has("next_bid") and int(raw["next_bid"]) <= int(b["bid"]):
 			return false
 	for r in raw["residents"]:
-		if not _integer(r["id"]) or not _integer(r.get("state", 0), 0, 3) or not _integer(r.get("level", 1), 1, 20):
+		if not _integer(r["id"]) or not _integer(r.get("state", 0), 0, 3) or not _integer(r.get("level", 1), 1, 10):
+			return false
+		for retired in ["mastered", "reward_mult", "rep_mult", "injury_mult"]:
+			if r.has(retired):
+				return false
+		if r.get("needs", {}).size() != 3 or not r.get("needs", {}).has_all(["hunger", "fun", "health"]):
+			return false
+		if r.get("stats", {}).size() != 5 or not r.get("stats", {}).has_all(["body", "reflex", "tech", "intelligence", "cool"]):
 			return false
 		for key in ["rname", "job_name", "power_key", "color", "weapon_id"]:
 			if r.has(key) and not r[key] is String:
 				return false
-		if not r.get("mastered", []) is Array:
-			return false
-		for id in r.get("mastered", []):
-			if not id is String:
-				return false
-		if not _numeric_map(r.get("needs", {}), 0.0, 100.0) or not _numeric_map(r.get("stats", {}), 0.0, 1000.0):
+		if not _numeric_map(r.get("needs", {}), 0.0, 100.0) or not _numeric_map(r.get("stats", {}), 1.0, 100.0):
 			return false
 		for key in ["timer", "xp", "injured_until", "boss_acc", "unhappy_days"]:
 			if r.has(key) and not _integer(r[key]):
-				return false
-		for key in ["reward_mult", "rep_mult", "injury_mult"]:
-			if r.has(key) and (not _number(r[key]) or float(r[key]) < 0.0):
 				return false
 		if not _integer(r.get("target_bid", -1), -1):
 			return false
@@ -226,8 +229,10 @@ static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -
 		# 已拆除的目标由加载时清理，允许旧版在拆楼到下一 tick 间写出的存档。
 		if target < -1:
 			return false
-		for rec in r.get("implants", {}).values():
-			if not ConfigDB.cyberware.has(rec.get("id", "")) or not _integer(rec.get("dur")):
+		for slot in r.get("implants", {}):
+			var rec: Dictionary = r["implants"][slot]
+			var cw: Dictionary = ConfigDB.cyberware.get(rec.get("id", ""), {})
+			if cw.is_empty() or slot != cw["slot"] or rec.size() != 1:
 				return false
 		if r.get("weapon_id", "") != "" and not ConfigDB.weapons.has(r["weapon_id"]):
 			return false
@@ -238,8 +243,6 @@ static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -
 		if not _integer(m["left"]) or not _valid_team(m["rids"], rids, assigned, 4):
 			return false
 		if m["kind"] == "boss" and not _boss_id(m.get("boss_id", "")):
-			return false
-		if m["kind"] == "train" and not _integer(m["gain"], 1, 100):
 			return false
 	for id in raw.get("research", {}):
 		var rec = raw["research"][id]
@@ -299,5 +302,38 @@ static func _valid_gig(gig: Variant) -> bool:
 			return false
 	for key in ["name", "type", "power"]:
 		if not gig.get(key) is String:
+			return false
+	return true
+
+## 独立保留旧规则主档和旧备份；只生成固定名称，不随每次保存派生文件。
+static func _legacy_version(path: String) -> int:
+	if not FileAccess.file_exists(path):
+		return 0
+	var parser := JSON.new()
+	if parser.parse(FileAccess.get_file_as_string(path)) != OK or not parser.data is Dictionary:
+		return 0
+	var version = parser.data.get("v", 1)
+	return int(version) if _integer(version, 1, 2) else 0
+
+static func legacy_message(path: String = "") -> String:
+	if path.is_empty():
+		path = slot_path()
+	if not read_state(path).is_empty():
+		return ""
+	for candidate in [path, path + ".bak"]:
+		if _legacy_version(candidate) > 0:
+			return "检测到旧规则存档，请开始新游戏。覆盖前会自动保留旧档备份。"
+	return ""
+
+static func _backup_legacy(path: String) -> bool:
+	for candidate in [path, path + ".bak"]:
+		var version := _legacy_version(candidate)
+		if version == 0:
+			continue
+		var destination: String = candidate + ".legacy-v%d.json" % version
+		if FileAccess.file_exists(destination):
+			continue
+		if DirAccess.copy_absolute(ProjectSettings.globalize_path(candidate), ProjectSettings.globalize_path(destination)) != OK:
+			last_error = "无法备份旧规则存档，已停止覆盖"
 			return false
 	return true

@@ -139,9 +139,7 @@
     "max_level": 3,
     "star": 2,
     "tag": "cyber",
-    "satisfy": {
-      "cyberware": 0.6
-    },
+    "satisfy": {},
     "desc": "低价义体交易"
   },
   {
@@ -159,7 +157,7 @@
     "satisfy": {
       "fun": 0.5
     },
-    "desc": "居民切磋训练"
+    "desc": "战斗主题消费设施"
   },
   {
     "id": "weapon_shop",
@@ -189,7 +187,7 @@
     "star": 2,
     "tag": "train",
     "satisfy": {},
-    "desc": "居民训练 Body"
+    "desc": "格斗主题消费设施"
   },
   {
     "id": "black_market",
@@ -295,10 +293,8 @@
     "max_level": 3,
     "star": 5,
     "tag": "cyber",
-    "satisfy": {
-      "cyberware": 1
-    },
-    "desc": "满足义体需求"
+    "satisfy": {},
+    "desc": "购买进阶义体，居民详情可免费安装"
   },
   {
     "id": "research_lab",
@@ -328,7 +324,7 @@
     "star": 2,
     "tag": "tech",
     "satisfy": {},
-    "desc": "赛博垃圾换知识点，再兑换武器义体强化剂（贴图待补）"
+    "desc": "出售赛博废品获得资金；研究解锁流程将在步骤 2 统一"
   },
   {
     "id": "neon_dance_club",

@@ -1,13 +1,9 @@
 extends Control
-## 义体页（阶段 5）：按星级与店铺解锁的义体目录 + 仓库 + 垃圾/强化剂库存。
-## 安装与维护在居民详情里做。
+## 三槽义体目录与仓库；安装与卸下在居民详情完成。
 
 const UIStyle := preload("res://scripts/ui/ui_style.gd")
 
-const SLOT_TEXT := {
-	"neural": "神经", "ocular": "眼部", "os": "OS", "skeletal": "骨骼",
-	"leg": "腿", "dermal": "皮肤", "arm": "手臂",
-}
+const SLOT_TEXT := {"neural": "神经", "body": "躯体", "limbs": "四肢"}
 const STAT_TEXT := {
 	"body": "体质", "reflex": "反应", "tech": "技术", "intelligence": "智力", "cool": "酷",
 }
@@ -67,7 +63,7 @@ func _rebuild() -> void:
 	_junk = UIStyle.label(12, Color(0.8, 0.7, 0.95))
 	head.add_child(_junk)
 	var tip := UIStyle.label(11, UIStyle.MUTED)
-	tip.text = "二手摊只卖 ★★ 及以下 · 改装店在居民详情里安装"
+	tip.text = "神经 / 躯体 / 四肢各一槽 · 居民详情可免费安装、替换和卸下"
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_child(tip)
@@ -92,7 +88,6 @@ func _row(cw: Dictionary) -> PanelContainer:
 	var bits := PackedStringArray()
 	for k in bonus.keys():
 		bits.append("%s +%d" % [STAT_TEXT.get(String(k), String(k)), int(bonus[k])])
-	bits.append("耐久 %d天" % int(cw["dura"]))
 	var sub := UIStyle.label(11, UIStyle.MUTED)
 	sub.text = "，".join(bits)
 	col.add_child(sub)

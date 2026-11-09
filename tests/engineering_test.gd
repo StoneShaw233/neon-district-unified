@@ -37,8 +37,7 @@ func run(main) -> int:
 		var invalid: Dictionary = baseline.duplicate(true)
 		invalid["residents"][0][edit[0]] = edit[1]
 		_expect(Save.migrate(invalid).is_empty(), "reject malformed resident " + edit[0])
-	Game.build("fight_cage", 2, 2)
-	Game.train_stat(Game.residents[0].id, "body")
+	Game.dispatch_gig(int(Game.gig_board[0]["uid"]), [Game.residents[0].id])
 	var active: Dictionary = Game.to_state()
 	_expect(Game.missions[0] is Mission, "runtime missions have typed records")
 	_expect(Game.from_state(active) and Game.to_state() == active, "active typed mission survives save roundtrip")
@@ -170,5 +169,62 @@ func run(main) -> int:
 	_expect(resident_card == people._cards[resident.id]["card"] and not resident_card.is_queued_for_deletion(), "resident updates preserve card and selection")
 	_expect("Lv2" in people._cards[resident.id]["sub"].text, "resident level label updates")
 	await main.get_tree().process_frame
+	_fresh()
+	var inspect = hud._pages["inspect"]
+	var selected = Game.residents[0]
+	hud.view.selected_bid = -1
+	hud.view.selected_rid = selected.id
+	inspect.refresh()
+	_expect(inspect._need_bars.size() == 3, "resident detail has three needs")
+	for wid in ["memory_boost", "synth_lungs", "fortified_ankles"]:
+		Game.warehouse[wid] = 1
+		Game.install_implant(selected.id, wid)
+	inspect.refresh()
+	await main.get_tree().process_frame
+	var labels := _texts(inspect)
+	_expect("神经" in labels and "躯体" in labels and "四肢" in labels, "three implant slots displayed")
+	for retired in ["耐久", "维护义体", "精通", "训练", "强化剂", "声望 300"]:
+		_expect(not retired in labels, "resident detail hides retired " + retired)
+	var removed := false
+	for line in inspect._body.get_children():
+		if line is HBoxContainer and line.get_child_count() == 2 and _texts(line.get_child(0)).begins_with("神经"):
+			line.get_child(1).pressed.emit()
+			removed = true
+			break
+	_expect(removed and not selected.implants.has("neural") and Game.warehouse["memory_boost"] == 1, "neural unequip button returns correct item")
+	Game.star = 2
+	inspect.refresh()
+	_expect(inspect._btn_job.disabled, "job button follows star gate")
+	Game.star = 3
+	inspect.refresh()
+	_expect(not inspect._btn_job.disabled, "job button enabled at star three")
+	inspect._open_job_picker()
+	await main.get_tree().process_frame
+	var picker: GridContainer
+	for child in inspect._body.get_children():
+		if child is GridContainer:
+			picker = child
+	_expect(picker != null and picker.get_child_count() == 6, "job picker contains six professions")
+	if picker != null:
+		for button in picker.get_children():
+			if button.text.begins_with("中间人"):
+				button.pressed.emit()
+				break
+	_expect(selected.job_id == "fixer" and not selected.has_passive("combat_gig"), "job picker activates selected current passive")
+	hud._open_tab("research", false)
+	hud._pages["research"].refresh()
+	await main.get_tree().process_frame
+	labels = _texts(hud._pages["research"])
+	_expect("出售废品" in labels and not "知识点" in labels and not "强化剂" in labels, "workbench UI uses sale instead of knowledge exchange")
 	print("ENGINEERING TOTAL: %d checks, %d failures" % [checks, failures])
 	return failures
+
+func _texts(node: Node) -> String:
+	if node.is_queued_for_deletion():
+		return ""
+	var value := ""
+	if node is Label or node is Button:
+		value = node.text + "\n"
+	for child in node.get_children():
+		value += _texts(child)
+	return value

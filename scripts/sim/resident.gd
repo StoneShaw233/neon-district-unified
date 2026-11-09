@@ -5,12 +5,11 @@ extends RefCounted
 enum State { IDLE, MOVE, CONSUME, AWAY }
 
 ## 需求衰减（每 tick）。策划案按"每天"给值，这里除以 Game.TICKS_PER_DAY = 480。
-## 饥饿 5/天 · 娱乐 8/天 · 健康 3/天 · 义体 1/天
+## 饥饿 5/天 · 娱乐 8/天 · 健康 3/天
 const DECAY := {
 	"hunger": 5.0 / 480.0,
 	"fun": 8.0 / 480.0,
 	"health": 3.0 / 480.0,
-	"cyberware": 1.0 / 480.0,
 }
 ## 一次消费的回复量（再乘设施的 satisfy 系数）。
 ## 原为 75 = 一次回满；衰减按策划案放慢后，回满会让需求系统形同虚设。
@@ -34,24 +33,18 @@ var path: Array[Vector2i] = []
 var state: int = State.IDLE
 var timer: int = 0
 var target_bid: int = -1
-var needs := { "hunger": 80.0, "fun": 80.0, "health": 80.0, "cyberware": 80.0 }
+var needs := { "hunger": 80.0, "fun": 80.0, "health": 80.0 }
 var stats := { "body": 20, "reflex": 20, "tech": 20, "intelligence": 20, "cool": 20 }
 var level: int = 1
 var xp: int = 0
 var injured_until: int = 0
-var reward_mult: float = 1.0
-var rep_mult: float = 1.0
-var injury_mult: float = 1.0
-## Lv10 精通过的职业 id（转职后旧职业被动保留）。当前职业的被动随时生效，
-## 不进这个列表，转职时由 Game.change_job 把旧职业追加进来。
-var mastered: Array = []
-## 被动带来的移速倍率（流浪者 ×2），由 Game._refresh_passive_state 维护。
+## 全局行走速度倍率。
 var speed_mult: float = 1.0
 ## 装备中的武器 id（阶段 4）。每人 1 件，加成见 weapons.json 的 bonus。
 var weapon_id: String = ""
-## 已安装的义体（阶段 5）：slot -> {"id": wid, "dur": 剩余耐久天数}。
+## 已安装的义体（阶段 5）：slot -> {"id": wid}。
 var implants: Dictionary = {}
-## 讨伐贡献（阶段 12 年度大赏用）：每次成功讨伐 Boss +1，大赏后清零。
+## 居民累计讨伐贡献。
 var boss_acc: int = 0
 ## 连续不满天数（压力系统）：满意度 <35 累加，≥45 清零，满 3 天搬走。
 var unhappy_days: int = 0
@@ -62,26 +55,20 @@ func weapon_power(key: String) -> int:
 	var bonus: Dictionary = w.get("bonus", {})
 	return int(bonus.get(key, 0))
 
-## 义体对某个五维属性的加成（耐久为 0 的失效义体不计）。
+## 义体对某个五维属性的加成。
 func implant_bonus(stat: String) -> int:
 	var total := 0
 	for slot in implants.keys():
 		var rec: Dictionary = implants[slot]
-		if int(rec.get("dur", 0)) <= 0:
-			continue
 		var cw: Dictionary = ConfigDB.cyberware.get(String(rec.get("id", "")), {})
 		var bonus: Dictionary = cw.get("bonus", {})
 		total += int(bonus.get(stat, 0))
 	return total
 
-## 当前生效的全部被动 id：精通过的旧职业 + 当前职业。
+## 只启用当前职业的被动，不继承旧职业技能。
 func passive_ids() -> Array:
-	var out: Array = mastered.duplicate()
-	var job: Dictionary = ConfigDB.jobs.get(job_id, {})
-	var p := String(job.get("passive", ""))
-	if p != "" and not out.has(p):
-		out.append(p)
-	return out
+	var pid := String(ConfigDB.jobs.get(job_id, {}).get("passive", ""))
+	return [] if pid.is_empty() else [pid]
 
 func has_passive(pid: String) -> bool:
 	return passive_ids().has(pid)
@@ -148,9 +135,6 @@ func _decay(game, context: Dictionary = {}) -> void:
 	scale *= float(context["decay"]) if context.has("decay") else float(game.decay_scale())   # 住所（rest）会整体放慢衰减
 	var floor_value: float = float(context["floor"]) if context.has("floor") else float(game.need_floor())
 	for k in DECAY.keys():
-		# 没装义体的居民不产生义体需求（阶段 5：不强迫他们立刻去改装）。
-		if k == "cyberware" and implants.is_empty():
-			continue
 		var kscale := scale
 		# 赛博秋叶原周边娱乐衰减减半（阶段 8）。
 		if k == "fun":

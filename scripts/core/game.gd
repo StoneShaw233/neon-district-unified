@@ -21,8 +21,8 @@ const RUIN_CLEAR_COST := 200
 const ROAD_COST := 50
 const TICKS_PER_DAY := 480
 const TICKS_PER_PERIOD := 120
-const TICKS_PER_HOUR := 30
-const TPS := 6.0
+const TICKS_PER_HOUR := 20
+const TPS := 4.0
 const REPAIR_COST := 180
 const MAX_SQUAD := 4
 
@@ -43,30 +43,13 @@ const STAR_TITLES: PackedStringArray = [
 ]
 const MAX_STAR := 10
 
-## 职业系统（阶段 2）。居民等级上限 20，Lv10 记精通，转职花费与条件。
-const MAX_RESIDENT_LEVEL := 20
-const MASTERY_LEVEL := 10
+## 精简养成：六职业、Lv10 上限；三星开放付费转职。
+const MAX_RESIDENT_LEVEL := 10
+const JOB_CHANGE_STAR := 3
 const JOB_CHANGE_COST := 1500
-const JOB_CHANGE_REP := 300
-## 义体维护单价（阶段 5，地下诊所）。
-const IMPLANT_REPAIR_COST := 50
-## 训练（阶段 7）：单次费用与离城时长（小时）。
-const TRAIN_COST := 200
-const TRAIN_HOURS := 2
-const STAT_NAMES := {
-	"body": "体质", "reflex": "反应", "tech": "技术",
-	"intelligence": "智力", "cool": "酷",
-}
-## 研究（阶段 6）：1 垃圾 → 10 知识点；强化剂 20 知识点/支；
-## 研究槽 = 研究实验室×2 + 秘密服务器×1；秘密服务器每栋耗时 -20%（封顶 -40%）；
-## 派 1–2 名技术系居民加速，每人 -15% 耗时。
-const JUNK_KNOWLEDGE := 10
-const KNOWLEDGE_STIM_COST := 20
+const JUNK_SELL_PRICE := 50
 const RESEARCH_RESIDENT_SPEED := 0.15
 const RESEARCH_SERVER_SPEED := 0.2
-## 周目与年度大赏（阶段 12）：1 年 = 12 游戏日，15 年（180 天）结算周目。
-const YEAR_DAYS := 12
-const CYCLE_DAYS := 15 * 12
 ## 压力与后果（阶段 A）：连续不满 3 天搬走；破产每天扣声望、第 3 天抵押建筑；
 ## 每 4 天检查一次口碑迁入（满意度 ≥60 且声望 ≥300）。
 const UNHAPPY_LEAVE := 3
@@ -91,16 +74,8 @@ const DISTRICT_BUILDINGS_PER_LEVEL := 4
 const DISTRICT_INCOME_PER_LEVEL := 0.06
 const DISTRICT_DECAY_PER_LEVEL := 0.04
 ## 意见气泡文案（阶段 12）。
-const NEED_TEXT := {"hunger": "饿坏了", "fun": "闷得慌", "health": "要看病", "cyberware": "义体失修"}
-const NEED_FAC_TEXT := {"hunger": "街上没吃的", "fun": "没地方玩", "health": "缺诊所", "cyberware": "缺义体店"}
-## 训练场地要求：哪项五维需要哪些建筑（有其一即可）。
-const TRAIN_SITES := {
-	"body": ["street_arena", "fight_cage"],
-	"reflex": ["street_arena", "fight_cage"],
-	"tech": ["netrunner_den", "research_lab"],
-	"intelligence": ["netrunner_den", "research_lab"],
-	"cool": ["neon_bar", "neon_dance_club"],
-}
+const NEED_TEXT := {"hunger": "饿坏了", "fun": "闷得慌", "health": "要看病"}
+const NEED_FAC_TEXT := {"hunger": "街上没吃的", "fun": "没地方玩", "health": "缺诊所"}
 
 ## 升星门槛。按星级升序，每项列出需要达成的条件与对玩家的说明。
 ## 加新星级只改这张表，_recalc_star() 和 next_goal() 都从这里派生。
@@ -141,8 +116,8 @@ const STAR_REQS: Array = [
 	},
 	{
 		"star": 10, "gigs": 320, "bosses": 70, "rep": 30000, "buildings": 34,
-		"mastery": 16,
-		"text": "完成 320 次委托 · 讨伐 70 次 · 声望 30000 · 34 栋 · 培养一名全职业精通居民",
+		"resident_level": 10,
+		"text": "完成 320 次委托 · 讨伐 70 次 · 声望 30000 · 34 栋 · 培养一名 Lv10 居民",
 	},
 ]
 const REGION_TIERS: Array = [
@@ -217,10 +192,6 @@ var money: int = 5000
 var warehouse: Dictionary = {}
 ## 赛博垃圾（阶段 5）：赠礼消耗 1 个；阶段 6 的黑客工作台继续用。
 var junk: int = 0
-## 强化剂库存：五维 id → 数量（阶段 5）。使用永久 +1 主属性。
-var stims: Dictionary = {}
-## 知识点（阶段 6，黑客工作台）：垃圾回收产出，兑换武器/义体/强化剂。
-var knowledge: int = 0
 ## 进行中的研究：id -> {"left": ticks, "total": ticks, "rids": [rid]}。
 var research: Dictionary = {}
 ## 已完成的研究 id。完成后对应设施提前 1 星可建。
@@ -233,8 +204,6 @@ var ruins: Dictionary = {}
 var roads: Dictionary = {}
 ## T5（5 星及以上）委托成功完成次数（阶段 10 的 9 星门槛）。
 var t5_gigs_done: int = 0
-## 周目（阶段 12）：12 游戏日 = 1 年，15 年（180 天）结算一次周目。
-var _cycle_done := false
 ## 居民意见气泡缓存（阶段 12）：rid -> 短句，每 15 tick 刷新，最多 4 条。
 var _complaints: Dictionary = {}
 ## 每种 Boss 是否已被首次讨伐过（阶段 12 报纸触发）。
@@ -302,19 +271,9 @@ func _ready() -> void:
 ## 高星玩家有 8 名居民能同时跑两队，固定 3 条会让他们闲着。
 func board_capacity() -> int:
 	var cap := 3 + (star - 1)
-	if _has_passive_in_town("intel"):
-		cap += 1
 	return cap
 
-## 是否有某个被动在街区里生效（对应的居民不在城外即可）。
-func _has_passive_in_town(pid: String) -> bool:
-	for r in residents:
-		if r.state != Resident.State.AWAY and r.has_passive(pid):
-			return true
-	return false
-
-# ---------------------------------------------------------------- 时间
-
+## 每天 24 小时，四个六小时时段。
 func day() -> int:
 	return tick / TICKS_PER_DAY + 1
 
@@ -322,7 +281,7 @@ func period() -> int:
 	return (tick % TICKS_PER_DAY) / TICKS_PER_PERIOD
 
 func hour_of_day() -> int:
-	return period() * 6
+	return (tick % TICKS_PER_DAY) / TICKS_PER_HOUR
 
 func clock_text() -> String:
 	return "%s 第%d天 %02d:00" % [PERIOD_ICONS[period()], day(), hour_of_day()]
@@ -384,7 +343,6 @@ func _tick() -> void:
 func _on_period() -> void:
 	var p := period()
 	if p == 1:
-		_tick_implant_durability()
 		# 压力系统：不满会搬走 · 破产有后果 · 口碑带来迁入。
 		_morning_mood()
 		_check_bankruptcy()
@@ -401,14 +359,6 @@ func _on_period() -> void:
 		# 来生俱乐部：每天早晨有概率招一名高属性居民。
 		if _has_fid("afterlife_club") and rng.randf() < 0.6:
 			_recruit_elite()
-		# 年度大赏（阶段 12）：每 12 个游戏日结算一次。
-		if day() > 1 and day() % YEAR_DAYS == 0:
-			_yearly_awards()
-		# 周目结算（阶段 12）：第 15 年（180 天）早晨触发一次。
-		if day() >= CYCLE_DAYS and not _cycle_done:
-			_cycle_done = true
-			pause_for("cycle")
-			EventBus.cycle_ready.emit()
 		if save_slot(true):
 			EventBus.notice.emit("已自动存档")
 	if p == 3:
@@ -451,8 +401,8 @@ func _req_progress(req: Dictionary) -> String:
 		parts.append("T5 委托 %d/%d" % [t5_gigs_done, int(req["t5"])])
 	if maxed_building_count() < int(req.get("maxed", 0)):
 		parts.append("满级设施 %d/%d" % [maxed_building_count(), int(req["maxed"])])
-	if top_mastery_count() < int(req.get("mastery", 0)):
-		parts.append("全职业精通 %d/%d" % [top_mastery_count(), int(req["mastery"])])
+	if highest_resident_level() < int(req.get("resident_level", 0)):
+		parts.append("居民等级 %d/%d" % [highest_resident_level(), int(req["resident_level"])])
 	if parts.is_empty():
 		return "条件已满足"
 	return "、".join(parts)
@@ -482,10 +432,7 @@ func in_bounds(gx: int, gy: int) -> bool:
 
 ## 建造实际扣费。公司人被动让企业主题建筑便宜 20%。
 func facility_cost(f: Dictionary) -> int:
-	var cost := int(f["cost"])
-	if String(f.get("theme", "")) == "corporate" and _has_passive_in_town("corp"):
-		cost = int(round(float(cost) * 0.8))
-	return cost
+	return int(f["cost"])
 
 func can_build(fid: String, gx: int, gy: int) -> bool:
 	return placement_error(fid, gx, gy).is_empty()
@@ -755,37 +702,6 @@ func weapon_shop_available(w: Dictionary) -> bool:
 	return _has_fid("underground_armory")
 
 ## 自检辅助：绕过传奇区域规则直接插入一栋传奇建筑（仅 selftest_buildings 用）。
-func _yearly_awards() -> void:
-	var best_bid := -1
-	var best_income := 0
-	for b in buildings:
-		if int(b.get("income_acc", 0)) > best_income:
-			best_income = int(b["income_acc"])
-			best_bid = int(b["bid"])
-	var best_r = null
-	var best_kills := 0
-	for r in residents:
-		if int(r.boss_acc) > best_kills:
-			best_kills = int(r.boss_acc)
-			best_r = r
-	if best_bid < 0 and best_r == null:
-		return
-	if best_bid >= 0:
-		var nm := String(buildings[index_of_bid(best_bid)]["name"])
-		add_money(500)
-		add_rep(80)
-		EventBus.notice.emit("年度大赏 · 最赚钱的店「%s」 · 奖金 €500 · 声望 +80" % nm)
-	if best_r != null:
-		_grant_xp(best_r, 50)
-		add_rep(80)
-		EventBus.notice.emit("年度大赏 · 讨伐之星「%s」 · 经验 +50 · 声望 +80" % String(best_r.rname))
-	for b in buildings:
-		b["income_acc"] = 0
-	for r in residents:
-		r.boss_acc = 0
-
-# ---------------------------------------------------------------- 意见气泡（阶段 12）
-
 func _facility_exists_for(need: String) -> bool:
 	for b in buildings:
 		var sat: Dictionary = b.get("satisfy", {})
@@ -802,7 +718,7 @@ func _refresh_complaints() -> void:
 			continue
 		var worst := "hunger"
 		var worst_v := 999.0
-		for k in ["hunger", "fun", "health", "cyberware"]:
+		for k in ["hunger", "fun", "health"]:
 			if float(r.needs[k]) < worst_v:
 				worst_v = float(r.needs[k])
 				worst = k
@@ -817,63 +733,6 @@ func _refresh_complaints() -> void:
 func complaint_text(rid: int) -> String:
 	return String(_complaints.get(rid, ""))
 
-# ---------------------------------------------------------------- 周目（阶段 12）
-
-## 开启新周目：保留 2 件物品、1 名居民（属性/等级/精通）与相性图鉴，其余回开局。
-func start_new_cycle(keep_items: Array, keep_rid: int) -> bool:
-	var kept_r = null
-	if keep_rid >= 0:
-		var src = resident_by_id(keep_rid)
-		if src != null:
-			kept_r = {
-				"rname": String(src.rname),
-				"job_id": String(src.job_id),
-				"job_name": String(src.job_name),
-				"power_key": String(src.power_key),
-				"color": src.color.to_html(false),
-				"stats": src.stats.duplicate(),
-				"level": int(src.level),
-				"mastered": src.mastered.duplicate(),
-			}
-	var kept_items := {}
-	for wid in keep_items:
-		if int(warehouse.get(String(wid), 0)) > 0:
-			kept_items[String(wid)] = 1
-	var kept_combos := combos_found.duplicate()
-	_reset_play()
-	for wid in kept_items.keys():
-		warehouse[String(wid)] = 1
-	combos_found = kept_combos
-	money = 100000
-	_setup_start_town()
-	money = 5000
-	_spawn_residents(7 if kept_r != null else 8)
-	if kept_r != null:
-		var r := Resident.new()
-		r.id = _next_rid
-		_next_rid += 1
-		r.rname = String(kept_r["rname"])
-		r.job_id = String(kept_r["job_id"])
-		r.job_name = String(kept_r["job_name"])
-		r.power_key = String(kept_r["power_key"])
-		r.color = Color.from_string("#" + String(kept_r["color"]).trim_prefix("#"), Color.WHITE)
-		r.stats = kept_r["stats"].duplicate()
-		r.level = int(kept_r["level"])
-		r.mastered = kept_r["mastered"].duplicate()
-		r.cell = random_walkable()
-		r.pos = Vector2(r.cell)
-		for k in r.needs.keys():
-			r.needs[k] = rng.randf_range(55.0, 92.0)
-		_refresh_passive_state(r)
-		residents.append(r)
-		EventBus.notice.emit("%s 带着传奇手艺回到了新周目" % String(r.rname))
-	_cycle_done = false
-	_fill_gigs(board_capacity())
-	_emit_world()
-	session_started = true
-	save_slot(true)
-	EventBus.notice.emit("新周目开启 · 装备与老手保留")
-	return true
 
 func _reindex_occupancy() -> void:
 	occupancy.clear()
@@ -1150,26 +1009,6 @@ func combo_mult_for(idx: int) -> float:
 # ---------------------------------------------------------------- 区域职业加成（阶段 8）
 
 ## 居民站在对应主题区域里，两项属性各 +4（只进战力与检视，不加基础值）。
-func region_job_bonus(r, stat: String) -> int:
-	var total := 0
-	for theme in ConfigDB.theme_jobs.keys():
-		var jobs: Dictionary = ConfigDB.theme_jobs[theme]
-		var pair: Array = jobs.get(String(r.job_id), [])
-		if pair.is_empty() or not pair.has(stat):
-			continue
-		if _theme_near(String(theme), r.cell, 2):
-			total += 4
-	return total
-
-## 主题建筑是否在居民 cell 的切比雪夫距离 radius 内。
-func _theme_near(theme: String, cell: Vector2i, radius: int) -> bool:
-	for b in buildings:
-		if String(b["theme"]) != theme:
-			continue
-		if _cell_near_footprint(cell, b, radius):
-			return true
-	return false
-
 func _cell_near_footprint(cell: Vector2i, b: Dictionary, radius: int) -> bool:
 	var s := int(b["size"])
 	var dx := 0
@@ -1265,6 +1104,7 @@ func to_state() -> Dictionary:
 		people.append(_resident_state(r))
 	return {
 		"v": _Save.CURRENT_VERSION,
+		"rules": _Save.RULES,
 		"money": money,
 		"rep": rep,
 		"star": star,
@@ -1285,14 +1125,11 @@ func to_state() -> Dictionary:
 		"combos_found": combos_found.duplicate(),
 		"warehouse": warehouse.duplicate(),
 		"junk": junk,
-		"stims": stims.duplicate(),
-		"knowledge": knowledge,
 		"research": research.duplicate(true),
 		"research_done": research_done.duplicate(),
 		"unlocked_w": unlocked_w,
 		"unlocked_h": unlocked_h,
 		"t5_gigs_done": t5_gigs_done,
-		"cycle_done": _cycle_done,
 		"broke_days": _broke_days,
 		"tutorial": _tutorial_done.duplicate(),
 		"lifetime_income": lifetime_income,
@@ -1337,10 +1174,6 @@ func from_state(data: Dictionary) -> bool:
 	for wk in raw_wh.keys():
 		warehouse[String(wk)] = int(raw_wh[wk])
 	junk = int(data.get("junk", 0))
-	var raw_st: Dictionary = data.get("stims", {})
-	for sk in raw_st.keys():
-		stims[String(sk)] = int(raw_st[sk])
-	knowledge = int(data.get("knowledge", 0))
 	for rk in data.get("research", {}).keys():
 		var rr: Dictionary = data["research"][rk]
 		var rids: Array = []
@@ -1352,7 +1185,6 @@ func from_state(data: Dictionary) -> bool:
 	unlocked_w = clampi(int(data.get("unlocked_w", GW)), GW, MAX_GW)
 	unlocked_h = clampi(int(data.get("unlocked_h", GH)), GH, MAX_GH)
 	t5_gigs_done = int(data.get("t5_gigs_done", 0))
-	_cycle_done = bool(data.get("cycle_done", false))
 	_broke_days = int(data.get("broke_days", 0))
 	_tutorial_done.clear()
 	for gid in data.get("tutorial", {}).keys():
@@ -1420,8 +1252,6 @@ func _reset_play() -> void:
 	_combo_of.clear()
 	warehouse.clear()
 	junk = 0
-	stims.clear()
-	knowledge = 0
 	research.clear()
 	research_done.clear()
 	unlocked_w = GW
@@ -1429,7 +1259,6 @@ func _reset_play() -> void:
 	ruins.clear()
 	roads.clear()
 	t5_gigs_done = 0
-	_cycle_done = false
 	_complaints.clear()
 	boss_kinds_killed.clear()
 	money = 5000
@@ -1494,10 +1323,6 @@ func _resident_state(r) -> Dictionary:
 		"level": int(r.level),
 		"xp": int(r.xp),
 		"injured_until": int(r.injured_until),
-		"reward_mult": float(r.reward_mult),
-		"rep_mult": float(r.rep_mult),
-		"injury_mult": float(r.injury_mult),
-		"mastered": r.mastered.duplicate(),
 		"weapon_id": String(r.weapon_id),
 		"implants": r.implants.duplicate(true),
 		"boss_acc": int(r.boss_acc),
@@ -1531,19 +1356,13 @@ func _resident_from(d: Dictionary):
 	r.level = int(d.get("level", 1))
 	r.xp = int(d.get("xp", 0))
 	r.injured_until = int(d.get("injured_until", 0))
-	r.reward_mult = float(d.get("reward_mult", 1.0))
-	r.rep_mult = float(d.get("rep_mult", 1.0))
-	r.injury_mult = float(d.get("injury_mult", 1.0))
-	r.mastered = []
-	for mid in d.get("mastered", []):
-		r.mastered.append(String(mid))
 	r.weapon_id = String(d.get("weapon_id", ""))
 	r.implants = {}
 	var raw_im: Dictionary = d.get("implants", {})
 	for slot in raw_im.keys():
 		var rec: Dictionary = raw_im[slot]
 		if rec is Dictionary:
-			r.implants[String(slot)] = {"id": String(rec.get("id", "")), "dur": int(rec.get("dur", 0))}
+			r.implants[String(slot)] = {"id": String(rec.get("id", ""))}
 	r.boss_acc = int(d.get("boss_acc", 0))
 	r.unhappy_days = int(d.get("unhappy_days", 0))
 	_refresh_passive_state(r)
@@ -1598,7 +1417,6 @@ func payout(r, idx: int) -> int:
 		add_money(amount)
 	var b: Dictionary = buildings[idx]
 	b["visits"] = int(b["visits"]) + 1
-	# 年度大赏（阶段 12）：累计本周期收入。
 	b["income_acc"] = int(b.get("income_acc", 0)) + amount
 	var sat: Dictionary = b.get("satisfy", {})
 	var bonus := 6.0 if _near_fid(b, "neon_mushroom", 2) else 0.0
@@ -1692,15 +1510,11 @@ func _spawn_residents(count: int) -> void:
 		r.job_id = String(job["id"])
 		r.job_name = String(job["name"])
 		r.power_key = String(job["power"])
-		r.reward_mult = float(job["reward"])
-		r.rep_mult = float(job["rep"])
-		r.injury_mult = float(job["injury"])
 		var bias: Dictionary = job.get("bias", {})
 		for k in r.stats.keys():
 			r.stats[k] = clampi(rng.randi_range(14, 24) + int(bias.get(k, 0)), 1, 100)
 		r.color = Color.from_string(String(job.get("color", "#ffffff")), Color.WHITE)
 		r.color = r.color.lightened(0.08 * float(seq % 3))
-		r.mastered = []
 		_refresh_passive_state(r)
 		r.cell = random_walkable()
 		r.pos = Vector2(r.cell)
@@ -1748,30 +1562,9 @@ func dist_to_building(from: Vector2i, idx: int) -> int:
 			best = mini(best, absi(x - from.x) + absi(y - from.y))
 	return best
 
-func battle_power(r, key: String, vs_boss: bool = false) -> int:
-	var p: int = r.power(key) + r.weapon_power(key)
-	# 主题×职业区域加成（+4/项，只进战力不进基础值）。
-	match key:
-		"combat":
-			p += region_job_bonus(r, "body") + region_job_bonus(r, "reflex")
-		"hack":
-			p += region_job_bonus(r, "intelligence") + region_job_bonus(r, "tech")
-		"social":
-			p += region_job_bonus(r, "cool") + region_job_bonus(r, "intelligence")
-	# 佣兵：三系战力 +4（被动，不进居民检视的基础值）。
-	if r.has_passive("allround"):
-		p += 4
-	if String(r.power_key) == key or key == "any":
-		p = int(round(float(p) * 1.15))
-	# 机甲驾驶员：战斗加成。
-	if key == "combat" and r.has_passive("mech"):
-		p = int(round(float(p) * 1.2))
-	# 缉查队员：打赛博精神病时战力 ×1.5（不作用于委托）。
-	if vs_boss and r.has_passive("boss_hunter"):
-		p = int(round(float(p) * 1.5))
-	return p
+func battle_power(r, key: String, _vs_boss: bool = false) -> int:
+	return r.power(key) + r.weapon_power(key)
 
-## 队伍里是否有某个被动生效。
 func _team_has_passive(rids: Array, pid: String) -> bool:
 	for rid in rids:
 		var r = resident_by_id(int(rid))
@@ -1780,60 +1573,44 @@ func _team_has_passive(rids: Array, pid: String) -> bool:
 	return false
 
 func _grant_xp(r, amount: int) -> void:
-	r.xp = int(r.xp) + amount
-	var guard := 0
-	while int(r.xp) >= 30 * int(r.level) and int(r.level) < MAX_RESIDENT_LEVEL and guard < 16:
-		r.xp = int(r.xp) - 30 * int(r.level)
-		r.level = int(r.level) + 1
-		# 基因编辑者：升级时主属性额外 +2。
-		var bonus := 2 if r.has_passive("genetic") else 0
-		var keys: PackedStringArray = _growth_keys(String(r.power_key))
-		for k in keys:
-			r.stats[k] = mini(100, int(r.stats[k]) + 4 + bonus)
-		if int(r.level) == MASTERY_LEVEL and not r.mastered.has(String(r.job_id)):
-			r.mastered.append(String(r.job_id))
-			_refresh_passive_state(r)
-			EventBus.notice.emit("%s 精通了「%s」职业" % [String(r.rname), String(r.job_name)])
-		EventBus.notice.emit("%s 升到 Lv%d" % [String(r.rname), int(r.level)])
-		guard += 1
+	if r.level >= MAX_RESIDENT_LEVEL:
+		r.xp = 0
+		return
+	r.xp += maxi(0, amount)
+	while r.level < MAX_RESIDENT_LEVEL and r.xp >= 30 * r.level:
+		r.xp -= 30 * r.level
+		r.level += 1
+		var growth: Dictionary = ConfigDB.jobs[r.job_id]["growth"]
+		for stat in growth:
+			r.stats[stat] = mini(100, int(r.stats[stat]) + int(growth[stat]))
+		EventBus.notice.emit("%s 升到 Lv%d" % [r.rname, r.level])
+	if r.level == MAX_RESIDENT_LEVEL:
+		r.xp = 0
 
-## 被动决定的派生状态（移速倍率等）。职业变更、读档后都要刷一遍。
 func _refresh_passive_state(r) -> void:
-	r.speed_mult = 2.0 if r.has_passive("nomad") else 1.0
+	r.speed_mult = 1.0
 
-## 转职：Lv10 起可转，花 €1500 和 300 声望；旧职业被动保留。
 func can_change_job(rid: int) -> bool:
 	var r = resident_by_id(rid)
-	return r != null and int(r.level) >= MASTERY_LEVEL \
-		and money >= JOB_CHANGE_COST and rep >= JOB_CHANGE_REP
+	return r != null and star >= JOB_CHANGE_STAR and money >= JOB_CHANGE_COST \
+		and r.state != Resident.State.AWAY and not r.injured(tick)
 
 func change_job(rid: int, new_job_id: String) -> bool:
+	if not can_change_job(rid):
+		return false
 	var r = resident_by_id(rid)
-	if r == null or not can_change_job(rid):
-		return false
 	var job: Dictionary = ConfigDB.jobs.get(new_job_id, {})
-	if job.is_empty() or String(job["id"]) == String(r.job_id):
+	if job.is_empty() or new_job_id == r.job_id:
 		return false
-	if not r.mastered.has(String(r.job_id)):
-		r.mastered.append(String(r.job_id))
 	add_money(-JOB_CHANGE_COST)
-	add_rep(-JOB_CHANGE_REP)
-	r.job_id = String(job["id"])
+	r.job_id = new_job_id
 	r.job_name = String(job["name"])
 	r.power_key = String(job["power"])
-	# 保留旧职业的系数：取对自己更有利的一侧。
-	r.reward_mult = maxf(r.reward_mult, float(job["reward"]))
-	r.rep_mult = maxf(r.rep_mult, float(job["rep"]))
-	r.injury_mult = minf(r.injury_mult, float(job["injury"]))
-	r.color = Color.from_string(String(job.get("color", "#ffffff")), r.color)
+	r.color = Color.from_string(String(job["color"]), Color.WHITE)
 	_refresh_passive_state(r)
-	EventBus.notice.emit("%s 转职成了「%s」· 旧职业被动保留" % [String(r.rname), String(job["name"])])
-	EventBus.rep_changed.emit(rep, star)
+	EventBus.notice.emit("%s 转职成了「%s」" % [r.rname, r.job_name])
 	return true
 
-# ---------------------------------------------------------------- 武器（阶段 4）
-
-## 武器星级门槛随街区星级解锁；购买进仓库。
 func can_buy_weapon(wid: String) -> bool:
 	var w: Dictionary = ConfigDB.weapons.get(wid, {})
 	if w.is_empty() or star < int(w["star"]):
@@ -1854,7 +1631,7 @@ func buy_weapon(wid: String) -> bool:
 ## 装备：仓库 -1；旧武器退回仓库。每人 1 件。
 func equip_weapon(rid: int, wid: String) -> bool:
 	var r = resident_by_id(rid)
-	if r == null or int(warehouse.get(wid, 0)) <= 0:
+	if r == null or r.state == Resident.State.AWAY or not ConfigDB.weapons.has(wid) or int(warehouse.get(wid, 0)) <= 0:
 		return false
 	if String(r.weapon_id) != "":
 		warehouse[String(r.weapon_id)] = int(warehouse.get(String(r.weapon_id), 0)) + 1
@@ -1865,7 +1642,7 @@ func equip_weapon(rid: int, wid: String) -> bool:
 
 func unequip_weapon(rid: int) -> bool:
 	var r = resident_by_id(rid)
-	if r == null or String(r.weapon_id) == "":
+	if r == null or r.state == Resident.State.AWAY or String(r.weapon_id) == "":
 		return false
 	warehouse[String(r.weapon_id)] = int(warehouse.get(String(r.weapon_id), 0)) + 1
 	var nm := String(ConfigDB.weapons[String(r.weapon_id)].get("name", ""))
@@ -1895,75 +1672,36 @@ func buy_implant(wid: String) -> bool:
 	EventBus.notice.emit("购入义体「%s」，已入库" % String(cw["name"]))
 	return true
 
-## 安装：需要义体改装店，同槽位只能装 1 件。
+## 三槽义体免费安装与替换，替换件返回仓库。
 func can_install_implant(rid: int, wid: String) -> bool:
 	var r = resident_by_id(rid)
 	var cw: Dictionary = ConfigDB.cyberware.get(wid, {})
-	if r == null or cw.is_empty():
-		return false
-	if int(warehouse.get(wid, 0)) <= 0 or not _has_fid("cyberware_shop"):
-		return false
-	return not r.implants.has(String(cw["slot"]))
+	return r != null and not cw.is_empty() and r.state != Resident.State.AWAY \
+		and int(warehouse.get(wid, 0)) > 0
 
 func install_implant(rid: int, wid: String) -> bool:
 	if not can_install_implant(rid, wid):
 		return false
 	var r = resident_by_id(rid)
-	var cw: Dictionary = ConfigDB.cyberware[wid]
-	warehouse[wid] = int(warehouse.get(wid, 0)) - 1
-	r.implants[String(cw["slot"])] = {"id": wid, "dur": int(cw["dura"])}
+	var slot := String(ConfigDB.cyberware[wid]["slot"])
+	if r.implants.has(slot):
+		var previous := String(r.implants[slot]["id"])
+		warehouse[previous] = int(warehouse.get(previous, 0)) + 1
+	warehouse[wid] = int(warehouse[wid]) - 1
+	r.implants[slot] = {"id": wid}
 	implants_installed += 1
-	EventBus.notice.emit("%s 安装了「%s」（%s）" % [
-		String(r.rname), String(cw["name"]), String(cw["slot"])])
+	EventBus.notice.emit("%s 安装了「%s」" % [r.rname, ConfigDB.cyberware[wid]["name"]])
 	return true
 
-## 维护：地下诊所花 €50/件，把该居民所有义体耐久修满。
-func can_repair_implants(rid: int) -> bool:
+func unequip_implant(rid: int, slot: String) -> bool:
 	var r = resident_by_id(rid)
-	if r == null or not _has_fid("underground_clinic"):
+	if r == null or r.state == Resident.State.AWAY or not r.implants.has(slot):
 		return false
-	for slot in r.implants.keys():
-		if int(r.implants[slot]["dur"]) < _implant_max_dur(String(r.implants[slot]["id"])):
-			return true
-	return false
-
-func repair_implants(rid: int) -> bool:
-	var r = resident_by_id(rid)
-	if r == null or not _has_fid("underground_clinic"):
-		return false
-	var count := 0
-	for slot in r.implants.keys():
-		var wid := String(r.implants[slot]["id"])
-		var maxd := _implant_max_dur(wid)
-		if int(r.implants[slot]["dur"]) < maxd:
-			count += 1
-			r.implants[slot]["dur"] = maxd
-	if count == 0:
-		return false
-	var cost := IMPLANT_REPAIR_COST * count
-	if money < cost:
-		# 钱不够则回滚，避免"修了但没扣钱"。
-		return false
-	add_money(-cost)
-	EventBus.notice.emit("诊所维护了 %s 的 %d 件义体 · €%d" % [String(r.rname), count, cost])
+	var wid := String(r.implants[slot]["id"])
+	warehouse[wid] = int(warehouse.get(wid, 0)) + 1
+	r.implants.erase(slot)
 	return true
 
-func _implant_max_dur(wid: String) -> int:
-	var cw: Dictionary = ConfigDB.cyberware.get(wid, {})
-	return int(cw.get("dura", 6))
-
-## 每天早晨义体耐久 -1（0 后加成失效，回诊所维护）。
-func _tick_implant_durability() -> void:
-	for r in residents:
-		for slot in r.implants.keys():
-			var rec: Dictionary = r.implants[slot]
-			if int(rec["dur"]) > 0:
-				rec["dur"] = int(rec["dur"]) - 1
-				if int(rec["dur"]) == 0:
-					EventBus.notice.emit("%s 的义体「%s」耗尽了，去诊所维护" % [
-						String(r.rname), String(ConfigDB.cyberware[String(rec["id"])].get("name", rec["id"]))])
-
-## 讨伐掉落：按当前星级从义体池随机一件进仓库。
 func _award_implant_drop() -> void:
 	var pool: Array = []
 	for cw: Dictionary in ConfigDB.cyberware_list:
@@ -1979,7 +1717,7 @@ func _award_implant_drop() -> void:
 func _award_junk(n: int) -> void:
 	junk += n
 
-## 赠礼：1 个赛博垃圾，抬高该居民四条需求。
+## 赠礼：1 个赛博垃圾，抬高该居民三项需求。
 func gift(rid: int) -> bool:
 	var r = resident_by_id(rid)
 	if r == null or junk < 1:
@@ -1989,27 +1727,6 @@ func gift(rid: int) -> bool:
 		r.needs[k] = minf(100.0, float(r.needs[k]) + 25.0)
 	EventBus.notice.emit("送了一份赛博垃圾给 %s，街坊心情好了点" % String(r.rname))
 	return true
-
-## 强化剂：永久 +1 一项主属性（上限 100）。
-func use_stim(rid: int, stat: String) -> bool:
-	var r = resident_by_id(rid)
-	if r == null or int(stims.get(stat, 0)) <= 0 or int(r.stats[stat]) >= 100:
-		return false
-	stims[stat] = int(stims.get(stat, 0)) - 1
-	r.stats[stat] = int(r.stats[stat]) + 1
-	EventBus.notice.emit("%s 注射了强化剂，%s +1" % [String(r.rname), stat])
-	return true
-
-## 自动化自检（阶段 2）。命令行：godot --headless --path . -- --selftest
-## 断言失败打印 STAGE2 FAIL 并返回；全部通过打印 STAGE2 PASS。
-func _growth_keys(key: String) -> PackedStringArray:
-	match key:
-		"hack":
-			return PackedStringArray(["intelligence", "tech"])
-		"social":
-			return PackedStringArray(["cool", "intelligence"])
-		_:
-			return PackedStringArray(["body", "reflex"])
 
 func _warn_satisfaction() -> void:
 	if residents.is_empty() or _low_sat_day == day():
@@ -2200,8 +1917,6 @@ func _ach_value(check: String) -> float:
 			return float(money)
 		"maxed":
 			return float(maxed_building_count())
-		"mastery":
-			return float(top_mastery_count())
 		"ruins":
 			return float(ruins_cleared)
 		"expansions":
@@ -2378,23 +2093,8 @@ func _resolve_mission(m: MissionRecord) -> void:
 func _resolve_gig(rids: Array, gig: Dictionary) -> void:
 	MissionService._resolve_gig(self, rids, gig)
 
-func _hurt_team(rids: Array, chance: float, ticks: int) -> void:
-	MissionService._hurt_team(self, rids, chance, ticks)
-
-func train_sites(stat: String) -> Array:
-	return MissionService.train_sites(self, stat)
-
-func train_gain(stat: String) -> int:
-	return MissionService.train_gain(self, stat)
-
-func can_train(rid: int, stat: String) -> bool:
-	return MissionService.can_train(self, rid, stat)
-
-func train_stat(rid: int, stat: String) -> bool:
-	return MissionService.train_stat(self, rid, stat)
-
-func _resolve_train(rids: Array, m: MissionRecord) -> void:
-	MissionService._resolve_train(self, rids, m)
+func _hurt_team(rids: Array, chance: float, ticks: int, with_job_passive: bool = true) -> void:
+	MissionService._hurt_team(self, rids, chance, ticks, with_job_passive)
 
 func building_star_req(fid: String) -> int:
 	var base := ConfigDB.star_requirement(fid)
@@ -2429,61 +2129,13 @@ func _tick_research() -> void:
 func can_recycle_junk() -> bool:
 	return _has_fid("hack_bench") and junk >= 1
 
-## 1 个赛博垃圾 → 10 知识点。
 func recycle_junk() -> bool:
 	if not can_recycle_junk():
 		return false
 	junk -= 1
-	knowledge += JUNK_KNOWLEDGE
-	EventBus.notice.emit("回收赛博垃圾 · 知识点 +%d（共 %d）" % [JUNK_KNOWLEDGE, knowledge])
+	add_money(JUNK_SELL_PRICE)
+	EventBus.notice.emit("出售赛博废品 · €%d" % JUNK_SELL_PRICE)
 	return true
-
-func knowledge_cost(price: int) -> int:
-	return ceili(float(price) / 10.0)
-
-func can_exchange_weapon(wid: String) -> bool:
-	var w: Dictionary = ConfigDB.weapons.get(wid, {})
-	if w.is_empty() or not _has_fid("hack_bench"):
-		return false
-	return star >= int(w["star"]) and knowledge >= knowledge_cost(int(w["price"]))
-
-func exchange_weapon(wid: String) -> bool:
-	if not can_exchange_weapon(wid):
-		return false
-	var w: Dictionary = ConfigDB.weapons[wid]
-	knowledge -= knowledge_cost(int(w["price"]))
-	warehouse[wid] = int(warehouse.get(wid, 0)) + 1
-	EventBus.notice.emit("兑换「%s」· 知识点 -%d" % [String(w["name"]), knowledge_cost(int(w["price"]))])
-	return true
-
-func can_exchange_implant(wid: String) -> bool:
-	var cw: Dictionary = ConfigDB.cyberware.get(wid, {})
-	if cw.is_empty() or not _has_fid("hack_bench"):
-		return false
-	return star >= int(cw["star"]) and knowledge >= knowledge_cost(int(cw["price"]))
-
-func exchange_implant(wid: String) -> bool:
-	if not can_exchange_implant(wid):
-		return false
-	var cw: Dictionary = ConfigDB.cyberware[wid]
-	knowledge -= knowledge_cost(int(cw["price"]))
-	warehouse[wid] = int(warehouse.get(wid, 0)) + 1
-	EventBus.notice.emit("兑换义体「%s」· 知识点 -%d" % [String(cw["name"]), knowledge_cost(int(cw["price"]))])
-	return true
-
-func can_exchange_stim(stat: String) -> bool:
-	return _has_fid("hack_bench") and knowledge >= KNOWLEDGE_STIM_COST
-
-func exchange_stim(stat: String) -> bool:
-	if not can_exchange_stim(stat):
-		return false
-	knowledge -= KNOWLEDGE_STIM_COST
-	stims[stat] = int(stims.get(stat, 0)) + 1
-	EventBus.notice.emit("兑换强化剂（%s）· 知识点 -%d" % [
-		String(STAT_NAMES.get(stat, stat)), KNOWLEDGE_STIM_COST])
-	return true
-
-# ---------------------------------------------------------------- 赛博精神病
 
 func boss_busy() -> bool:
 	for m in missions:
@@ -2767,7 +2419,7 @@ func _meets_req(req: Dictionary) -> bool:
 		and buildings.size() >= int(req.get("buildings", 0)) \
 		and t5_gigs_done >= int(req.get("t5", 0)) \
 		and maxed_building_count() >= int(req.get("maxed", 0)) \
-		and top_mastery_count() >= int(req.get("mastery", 0))
+		and highest_resident_level() >= int(req.get("resident_level", 0))
 
 ## 满级设施数量（阶段 10 的 9 星门槛）。
 func maxed_building_count() -> int:
@@ -2778,14 +2430,7 @@ func maxed_building_count() -> int:
 			n += 1
 	return n
 
-## 全街最高精通职业数（阶段 10 的 10 星门槛：16 = 全职业精通）。
-func top_mastery_count() -> int:
-	var best := 0
-	for r in residents:
-		best = maxi(best, int(r.mastered.size()))
-	return best
-
-## 人数上限：min(100, 8 + (星级 - 1) × 10)。
+## 现有十星流程保留至步骤 2；已去除精通门槛。
 func resident_cap() -> int:
 	return mini(100, 8 + (star - 1) * 10)
 
@@ -2794,3 +2439,9 @@ func _layout_graph():
 		_graph = LayoutGraph.new(buildings)
 		_graph_revision = layout_revision
 	return _graph
+
+func highest_resident_level() -> int:
+	var best := 0
+	for r in residents:
+		best = maxi(best, r.level)
+	return best

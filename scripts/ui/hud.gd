@@ -37,10 +37,6 @@ var _news: PanelContainer
 var _news_title: Label
 var _news_body: Label
 var _news_queue: Array[Dictionary] = []
-var _cycle: PanelContainer
-var _cycle_list: VBoxContainer
-var _cycle_items: Array = []
-var _cycle_rid := -1
 
 var _tab := "build"
 var _placement_card: PanelContainer
@@ -94,7 +90,6 @@ func _ready() -> void:
 	_build_confirm()
 	_build_intro_warning()
 	_build_news()
-	_build_cycle()
 	EventBus.money_changed.connect(_on_money)
 	EventBus.notice.connect(_on_notice)
 	EventBus.speed_changed.connect(_on_speed)
@@ -103,7 +98,6 @@ func _ready() -> void:
 	EventBus.boss_changed.connect(_invalidate_pages)
 	EventBus.intro_boss.connect(_on_intro_boss)
 	EventBus.news_paper.connect(_on_news_paper)
-	EventBus.cycle_ready.connect(_on_cycle_ready)
 	EventBus.achievement_unlocked.connect(_on_achievement)
 	EventBus.session_reset.connect(_reset_dialogs)
 	_on_money(Game.money)
@@ -709,7 +703,7 @@ func _star_ratio() -> float:
 		"buildings": Game.buildings.size(),
 		"t5": Game.t5_gigs_done,
 		"maxed": Game.maxed_building_count(),
-		"mastery": Game.top_mastery_count(),
+		"resident_level": Game.highest_resident_level(),
 	}
 	for key in cur.keys():
 		var goal := int(req.get(key, 0))
@@ -876,7 +870,7 @@ func _on_news_paper(title: String, body: String) -> void:
 	_show_next_news()
 
 func _show_next_news() -> void:
-	if _news.visible or _news_queue.is_empty() or _intro_warn.visible or _cycle.visible:
+	if _news.visible or _news_queue.is_empty() or _intro_warn.visible:
 		return
 	var item: Dictionary = _news_queue.pop_front()
 	_news_title.text = String(item["title"])
@@ -895,7 +889,7 @@ func _dismiss_news() -> void:
 func _reset_dialogs() -> void:
 	_news_queue.clear()
 	EventBus.music_context_changed.emit(_tab)
-	for panel in [_news, _intro_warn, _cycle, _ask, _menu]:
+	for panel in [_news, _intro_warn, _ask, _menu]:
 		if panel != null:
 			panel.visible = false
 
@@ -904,104 +898,7 @@ func _defer_visible_news() -> void:
 		_news_queue.push_front({"title": _news_title.text, "body": _news_body.text})
 		_news.visible = false
 
-## 周目结算面板（阶段 12）：第 15 年早晨弹出。
-func _build_cycle() -> void:
-	_cycle = PanelContainer.new()
-	_cycle.anchor_left = 0.5
-	_cycle.anchor_right = 0.5
-	_cycle.anchor_top = 0.5
-	_cycle.anchor_bottom = 0.5
-	_cycle.offset_left = -260.0
-	_cycle.offset_right = 260.0
-	_cycle.offset_top = -260.0
-	_cycle.offset_bottom = 260.0
-	_cycle.mouse_filter = Control.MOUSE_FILTER_STOP
-	_cycle.add_theme_stylebox_override("panel", UIStyle.panel_box(Color(0.35, 0.9, 1.0)))
-	_cycle.visible = false
-	add_child(_cycle)
-	var col := UIStyle.vbox(8)
-	_cycle.add_child(col)
-	var title := UIStyle.label(18, UIStyle.GOLD)
-	title.text = "第 15 年 · 街区传奇已成"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(title)
-	var body := UIStyle.label(12, UIStyle.MUTED)
-	body.text = "新周目可保留：2 件物品、1 名居民（属性/等级/精通）、相性图鉴"
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(body)
-	_cycle_list = UIStyle.vbox(6)
-	col.add_child(_cycle_list)
-	var go := UIStyle.make_button("开启新周目", UIStyle.MONEY, Vector2(460, 36))
-	go.pressed.connect(_confirm_cycle)
-	col.add_child(go)
-	var stay := UIStyle.make_button("继续经营", UIStyle.INK, Vector2(460, 36))
-	stay.pressed.connect(_dismiss_cycle)
-	col.add_child(stay)
-
-func _on_cycle_ready() -> void:
-	_defer_visible_news()
-	EventBus.music_context_changed.emit("result")
-	_cycle_items.clear()
-	_cycle_rid = -1
-	_rebuild_cycle_choices()
-	_cycle.visible = true
-	if _menu != null:
-		_menu.visible = false
-
-func _rebuild_cycle_choices() -> void:
-	for c in _cycle_list.get_children():
-		c.queue_free()
-	var items_title := UIStyle.label(11, UIStyle.DIM)
-	items_title.text = "选 2 件物品（可空）"
-	_cycle_list.add_child(items_title)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	_cycle_list.add_child(grid)
-	for wid in Game.warehouse.keys():
-		if int(Game.warehouse[wid]) <= 0:
-			continue
-		var nm := String(wid)
-		if ConfigDB.weapons.has(String(wid)):
-			nm = String(ConfigDB.weapons[String(wid)]["name"])
-		elif ConfigDB.cyberware.has(String(wid)):
-			nm = "义体·" + String(ConfigDB.cyberware[String(wid)]["name"])
-		var on: bool = _cycle_items.has(String(wid))
-		var b := UIStyle.make_button(("✓ " if on else "") + nm + " ×%d" % int(Game.warehouse[wid]), UIStyle.INK, Vector2(0, 26))
-		b.pressed.connect(func() -> void:
-			if _cycle_items.has(String(wid)):
-				_cycle_items.erase(String(wid))
-			elif _cycle_items.size() < 2:
-				_cycle_items.append(String(wid))
-			_rebuild_cycle_choices()
-		)
-		grid.add_child(b)
-	var res_title := UIStyle.label(11, UIStyle.DIM)
-	res_title.text = "选 1 名居民（可空）"
-	_cycle_list.add_child(res_title)
-	var rgrid := GridContainer.new()
-	rgrid.columns = 2
-	_cycle_list.add_child(rgrid)
-	for r in Game.residents:
-		var on: bool = _cycle_rid == int(r.id)
-		var b2 := UIStyle.make_button(("✓ " if on else "") + "%s · %s Lv%d" % [String(r.rname), String(r.job_name), int(r.level)], UIStyle.INK, Vector2(0, 26))
-		b2.pressed.connect(func() -> void:
-			_cycle_rid = -1 if on else int(r.id)
-			_rebuild_cycle_choices()
-		)
-		rgrid.add_child(b2)
-
-func _confirm_cycle() -> void:
-	Game.start_new_cycle(_cycle_items, _cycle_rid)
-	_cycle.visible = false
-	EventBus.music_context_changed.emit(_tab)
-	Game.set_speed(1)
-
-func _dismiss_cycle() -> void:
-	_cycle.visible = false
-	EventBus.music_context_changed.emit(_tab)
-	_show_next_news()
-	Game.resume_from("cycle")
-
+## 暂停菜单。
 func _resume_play() -> void:
 	Game.set_speed(_resume_speed if _resume_speed > 0 else 1)
 

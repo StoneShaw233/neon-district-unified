@@ -28,7 +28,7 @@ func _ready() -> void:
 		Game.new_game()
 		var failures := 0
 		var suite = load(_test_path("system_test")).new()
-		for method in ["selftest_stage2", "selftest_stage11", "selftest_stage4", "selftest_stage5", "selftest_stage6", "selftest_stage7", "selftest_stage8", "selftest_stage9", "selftest_stage10", "selftest_stage12", "selftest_buildings", "selftest_adverse", "selftest_tutorial", "selftest_achievements", "selftest_expand"]:
+		for method in ["selftest_stage2", "selftest_stage11", "selftest_stage4", "selftest_stage5", "selftest_stage6", "selftest_stage7", "selftest_stage8", "selftest_stage9", "selftest_stage10", "selftest_stage12", "selftest_buildings", "selftest_adverse", "selftest_tutorial", "selftest_achievements", "selftest_expand", "selftest_simplified"]:
 			failures += int(suite.call(method))
 		print("SELFTEST TOTAL: %d failures" % failures)
 		get_tree().quit(1 if failures > 0 else 0)

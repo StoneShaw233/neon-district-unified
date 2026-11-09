@@ -59,9 +59,6 @@ func _ready() -> void:
 	var jarr = _load("res://data/jobs.json")
 	if jarr is Array:
 		for j in jarr:
-			j["injury"] = float(j.get("injury", 1))
-			j["reward"] = float(j.get("reward", 1))
-			j["rep"] = float(j.get("rep", 1))
 			jobs[String(j["id"])] = j
 			job_list.append(j)
 	var garr = _load("res://data/gigs.json")
@@ -94,7 +91,6 @@ func _ready() -> void:
 			c["price"] = int(c["price"])
 			c["star"] = int(c.get("star", 1))
 			c["rarity"] = int(c.get("rarity", 1))
-			c["dura"] = int(c.get("dura", 6))
 			cyberware[String(c["id"])] = c
 			cyberware_list.append(c)
 	var rarr = _load("res://data/research.json")
