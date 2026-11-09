@@ -10,7 +10,17 @@ Godot 4.7.x / GDScript 的赛博朋克街区经营项目。建造设施、组合
 
 左键放置/选择，右键或中键拖动画面，滚轮缩放，WASD/方向键平移，R 旋转待建建筑，Esc 取消建造，空格暂停，1/2/3 切换速度。
 
-## 当前版本 v0.6.0 · 精简规则步骤 1
+## 当前版本 v0.6.1 · 主界面 UI 试用版
+
+按已确认的概念图重排主界面，沿用实际游戏素材：
+
+- 顶部状态栏显示资金、星级、人口、满意度和时间；底部六入口为建造、居民、委托、研究、经营、更多。军火、义体、相性、成就、扩张、威胁收进“更多”。顶部齿轮打开菜单，可进入声音与显示设置。
+- 默认收起抽屉，左上显示小型目标卡。选中建筑后，右侧突出每次消费、累计访客、累计收入和当前布局加成；收入倍率明细可展开。升级、免费搬迁、原地旋转、维修及拆除仍可直接使用。
+- 选择待建建筑会自动收起目录，保留放置工具；单条通知靠左下显示。暂停按钮仅暂停，菜单及报纸弹窗有遮罩，关闭菜单恢复进入前的速度。
+- “经营”是读取现有数据的概览与建筑收入排行，累计入账包含多种资金来源；尚未实现逐日收支账本。排行可点击定位建筑。
+- 深蓝实底、琥珀色主操作、青色状态，导航图标由 Godot 绘制，不依赖系统符号字体。已验证四种窗口尺寸，以及菜单→设置→继续游戏的实际窗口流程。
+
+精简规则步骤 1（v0.6.0）继续保留：
 
 以 2026-10-01 评估包的系统和建筑素材为基础，保留并接入桌面工程中的音乐。当前包含 34 条设施定义、6 职业、25 条委托、5 类 Boss、11 件武器、6 件义体、4 条研究线、5 组相性、现行 10 星门槛、9 步引导、16 条成就及征地扩张。建筑与委托目录、五星进度和两类威胁将在后续步骤收拢；本版本未宣称完成全部精简策划。
 
@@ -61,7 +71,7 @@ v0.5.1 重制 25 张有瑕疵及配套素材：地下诊所反面、霓虹菇/�
 - 区域、相性和假想布局共用足迹邻接图。寻路使用有上限的整数网格 BFS 缓存，同一出发格复用距离场；选店只比较距离，最后生成一次路线。通行格变化时清缓存，每 tick 最多启动 4 次居民决策的冷搜索，分摊改建后的开销。需求衰减和移速的街区全局值每 tick 计算一次。
 - 固定 Godot 4.7.1；验证子进程默认 180 秒超时并检查错误日志及完成标记。GitHub Actions 工作流已配置回归、规模基准、Windows 导出与成品启动检查。音乐工具依赖固定在 `tools/requirements-music.txt`（Python 3.11 / FFmpeg 8.1.1）。
 
-本地验收通过：16 组系统自检（含 102 项精简规则边界检查）、174 项衔接检查、97 项工程及界面回归和 Windows 成品启动检查。工作流另通过 actionlint 1.7.12 语法校验；2026-11-08 GitHub 云端运行在创建任务前返回 `startup_failure`，未提供具体日志，云端执行尚未验收。
+本地验收通过：16 组系统自检（含 102 项精简规则边界检查）、174 项衔接检查、97 项工程回归、39 项 UI 布局与交互检查，以及 Windows 成品启动检查。工作流另通过 actionlint 1.7.12 语法校验；2026-11-08 GitHub 云端运行在创建任务前返回 `startup_failure`，未提供具体日志，云端执行尚未验收。
 
 规模基准覆盖 12/64/192 栋建筑、8/48/98 名居民，报告模拟 tick、路径搜索、布局计算和帧间隔；不使用随机器负载波动的耗时阈值决定 CI 通过。无渲染模式的帧间隔不能当作 GPU 帧率，仍需在目标电脑上运行可视化基准；同步存档和周期结算可能产生耗时尖峰。
 
@@ -77,7 +87,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot.ps1 -Mode Valida
 
 规模基准：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot.ps1 -Mode Benchmark`。需要测绘制时，直接用引擎运行 `--path <工程目录> -- --benchmark`，不加 `--headless`。
 
-Windows 成品：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot.ps1 -Mode Export`。需安装同版本 Windows 导出模板；默认输出到 `D:\VibeCoding\ChatGPT\霓虹街区发布\v0.6.0`，可通过 `-OutputDir` 修改。`NeonDistrict.exe` 与同名 `.pck` 必须放在一起。导出自动检查 JSON、美术、8 首音乐、中文字体、独立存档读写及启动；测试代码与 MCP 调试插件不进入成品。随包包含 Noto Sans CJK SC 中文字体及 OFL 许可证，不依赖系统安装中文字体。字体来源为 [Noto CJK 官方仓库](https://github.com/notofonts/noto-cjk/tree/main/Sans)。
+Windows 成品：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot.ps1 -Mode Export`。需安装同版本 Windows 导出模板；默认输出到 `D:\VibeCoding\ChatGPT\霓虹街区发布\v0.6.1`，可通过 `-OutputDir` 修改。`NeonDistrict.exe` 与同名 `.pck` 必须放在一起。导出自动检查 JSON、美术、8 首音乐、中文字体、独立存档读写及启动；测试代码与 MCP 调试插件不进入成品。随包包含 Noto Sans CJK SC 中文字体及 OFL 许可证，不依赖系统安装中文字体。字体来源为 [Noto CJK 官方仓库](https://github.com/notofonts/noto-cjk/tree/main/Sans)。
 
 正常存档为 `user://saves/slot1.json`（Windows 通常在 `%APPDATA%\Godot\app_userdata\霓虹街区 (1)\saves`）。存档采用 v3 / simplified-v1 格式，旧规则需新游戏；主档缺失或损坏时自动读取 `.bak`。自动化测试使用 `user://tests/`，不混用正常进度。
 

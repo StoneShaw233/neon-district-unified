@@ -21,6 +21,7 @@ var _volume_pct := 80
 
 
 func _ready() -> void:
+	EventBus.settings_requested.connect(_settings_from_game)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
@@ -249,3 +250,7 @@ func _apply_settings() -> void:
 	else:
 		AudioServer.set_bus_mute(bus, false)
 		AudioServer.set_bus_volume_db(bus, linear_to_db(float(_volume_pct) / 100.0))
+
+func _settings_from_game() -> void:
+	_on_return()
+	_show_settings()

@@ -13,4 +13,11 @@ static func build_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font = get_font()
 	t.default_font_size = 15
+	var divider := StyleBoxLine.new()
+	divider.color = Color("394457")
+	divider.thickness = 1
+	t.set_stylebox("separator", "HSeparator", divider)
+	var vertical := divider.duplicate() as StyleBoxLine
+	vertical.vertical = true
+	t.set_stylebox("separator", "VSeparator", vertical)
 	return t

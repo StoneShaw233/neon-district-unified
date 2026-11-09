@@ -310,7 +310,9 @@ func _draw_building(idx: int) -> void:
 
 	if int(b["bid"]) == selected_bid:
 		var f := footprint(b)
-		draw_polyline(PackedVector2Array([f[0], f[1], f[2], f[3], f[0]]), Color(1, 1, 1, 0.9), 3.0, true)
+		draw_polyline(PackedVector2Array([f[0], f[1], f[2], f[3], f[0]]), Color("ffcb68"), 3.0, true)
+		var label_w := 160.0
+		_outlined(sprite_top + Vector2(-label_w * 0.5, -24), String(b["name"]), 14, Color("ffcb68"), label_w)
 	if int(b["bid"]) in placement_preview.get("affected_bids", []):
 		var outline := footprint(b)
 		draw_polyline(outline + PackedVector2Array([outline[0]]), Color(1.0, 0.85, 0.35), 4.0, true)

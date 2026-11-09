@@ -216,6 +216,8 @@ func run(main) -> int:
 	await main.get_tree().process_frame
 	labels = _texts(hud._pages["research"])
 	_expect("出售废品" in labels and not "知识点" in labels and not "强化剂" in labels, "workbench UI uses sale instead of knowledge exchange")
+	var ui_suite = load("res://tests/ui_layout_test.gd").new()
+	failures += await ui_suite.run(main)
 	print("ENGINEERING TOTAL: %d checks, %d failures" % [checks, failures])
 	return failures
 

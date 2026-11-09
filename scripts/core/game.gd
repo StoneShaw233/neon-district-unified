@@ -2445,3 +2445,13 @@ func highest_resident_level() -> int:
 	for r in residents:
 		best = maxi(best, r.level)
 	return best
+
+func rotate_building(bid: int) -> bool:
+	var index := index_of_bid(bid)
+	if index < 0:
+		return false
+	var building: Dictionary = buildings[index]
+	building["rot"] = (int(building.get("rot", 0)) + 1) % 4
+	layout_revision += 1
+	EventBus.building_moved.emit(bid)
+	return true

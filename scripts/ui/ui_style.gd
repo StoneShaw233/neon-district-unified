@@ -1,13 +1,14 @@
 extends RefCounted
 ## 界面用的颜色和控件。面板底 #10131c，卡片底 #171b28。
 
-const PANEL := Color(0.063, 0.075, 0.110, 0.92)
-const CARD := Color(0.090, 0.106, 0.157, 0.98)
+const PANEL := Color("141a2a")
+const CARD := Color("1d2436")
 const INK := Color(0.90, 0.93, 1.0)
 const MUTED := Color(0.62, 0.68, 0.82)
 const DIM := Color(0.45, 0.50, 0.62)
 const MONEY := Color(0.55, 1.0, 0.75)
-const GOLD := Color(1.0, 0.86, 0.45)
+const GOLD := Color("ffcb68")
+const CYAN := Color("74dce5")
 const DANGER := Color(1.0, 0.45, 0.48)
 
 static func label(size: int, col: Color) -> Label:
@@ -31,9 +32,9 @@ static func group(v: int) -> String:
 static func panel_box(accent: Color) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = PANEL
-	sb.border_color = Color(accent.r, accent.g, accent.b, 0.35)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.30)
 	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(12)
+	sb.set_corner_radius_all(6)
 	sb.content_margin_left = 12
 	sb.content_margin_right = 12
 	sb.content_margin_top = 10
@@ -44,8 +45,8 @@ static func card_box(accent: Color, active: bool = false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = CARD
 	sb.border_color = Color(accent.r, accent.g, accent.b, 0.95 if active else 0.35)
-	sb.set_border_width_all(2 if active else 1)
-	sb.set_corner_radius_all(8)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
 	sb.content_margin_left = 0
 	sb.content_margin_right = 0
 	sb.content_margin_top = 0
@@ -57,7 +58,7 @@ static func chip_box(accent: Color, fill: float = 0.16) -> StyleBoxFlat:
 	sb.bg_color = Color(accent.r, accent.g, accent.b, fill)
 	sb.border_color = Color(accent.r, accent.g, accent.b, 0.45)
 	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(999)
+	sb.set_corner_radius_all(4)
 	sb.content_margin_left = 8
 	sb.content_margin_right = 8
 	sb.content_margin_top = 2
@@ -66,7 +67,7 @@ static func chip_box(accent: Color, fill: float = 0.16) -> StyleBoxFlat:
 
 static func button_box(accent: Color, active: bool = false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.set_corner_radius_all(8)
+	sb.set_corner_radius_all(4)
 	sb.set_border_width_all(1)
 	sb.content_margin_left = 8
 	sb.content_margin_right = 8
@@ -77,7 +78,7 @@ static func button_box(accent: Color, active: bool = false) -> StyleBoxFlat:
 		sb.border_color = Color(accent.r, accent.g, accent.b, 0.95)
 	else:
 		sb.bg_color = Color(0.12, 0.14, 0.22, 0.9)
-		sb.border_color = Color(accent.r, accent.g, accent.b, 0.35)
+		sb.border_color = Color(accent.r, accent.g, accent.b, 0.30)
 	return sb
 
 static func toast_box() -> StyleBoxFlat:
@@ -85,7 +86,7 @@ static func toast_box() -> StyleBoxFlat:
 	sb.bg_color = Color(0.05, 0.06, 0.12, 0.92)
 	sb.border_color = Color(0.35, 0.85, 1.0, 0.45)
 	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(8)
+	sb.set_corner_radius_all(4)
 	sb.content_margin_left = 12
 	sb.content_margin_right = 12
 	sb.content_margin_top = 6
@@ -97,7 +98,7 @@ static func news_box() -> StyleBoxFlat:
 	sb.bg_color = Color(0.11, 0.08, 0.05, 0.97)
 	sb.border_color = Color(1.0, 0.82, 0.4, 0.95)
 	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(12)
+	sb.set_corner_radius_all(6)
 	sb.content_margin_left = 20
 	sb.content_margin_right = 20
 	sb.content_margin_top = 14
@@ -247,3 +248,18 @@ static func fill_scroll() -> ScrollContainer:
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	sc.clip_contents = true
 	return sc
+
+static func primary_button(text: String, size: Vector2 = Vector2(0, 44)) -> Button:
+	var button := make_button(text, GOLD, size)
+	var normal := button_box(GOLD, true)
+	normal.bg_color = GOLD
+	normal.border_color = GOLD.lightened(0.15)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = GOLD.lightened(0.15)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", hover)
+	for state in ["font_color", "font_hover_color", "font_pressed_color"]:
+		button.add_theme_color_override(state, Color("171d2a"))
+	button.add_theme_font_size_override("font_size", 16)
+	return button
