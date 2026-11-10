@@ -6,6 +6,18 @@ const TW := 96.0
 const TH := 34.0
 const BUILD_H := 46.0
 const DECO_H := 26.0
+const SpriteGeometry = preload("res://scripts/view/sprite_geometry.gd")
+const GroundSurface = preload("res://scripts/view/ground_surface.gd")
+var _surface
+var grounding_enabled := true:
+	set(value):
+		grounding_enabled = value
+		_depth_revision = -1
+		if _surface != null:
+			_surface.visible = value
+			if value:
+				_surface.sync()
+		queue_redraw()
 
 var camera: Camera2D
 var build_mode: String = ""
@@ -32,6 +44,11 @@ func _ready() -> void:
 	_font = UIFont.get_font()
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_bank = preload("res://scripts/view/sprite_bank.gd").new()
+	_surface = GroundSurface.new()
+	_surface.show_behind_parent = true
+	_surface.visible = grounding_enabled
+	add_child(_surface)
+	_surface.sync()
 	EventBus.payout.connect(_on_payout)
 	EventBus.session_reset.connect(cancel_placement)
 
@@ -115,6 +132,8 @@ func focus_on(rid: int) -> void:
 	selected_bid = -1
 
 func _process(delta: float) -> void:
+	if grounding_enabled:
+		_surface.sync()
 	queue_redraw()
 	_pan_camera(delta)
 	if focus_left > 0.0 and camera != null:
@@ -177,14 +196,47 @@ func _building_bounds(b: Dictionary) -> Rect2:
 	var texture: Texture2D = _bank.building_tex(String(b["fid"]), int(b.get("rot", 0)))
 	if texture == null:
 		return footprint_rect.grow(180.0)
-	var width := float(s) * TW * (0.62 if s == 1 else 1.05)
-	var height := width * float(texture.get_height()) / float(texture.get_width())
-	var foot := corner(float(b["gx"]) + s, float(b["gy"]) + s)
-	if s == 1:
-		foot = (corner(float(b["gx"]), float(b["gy"])) + foot) * 0.5 + Vector2(0, 3)
-	return footprint_rect.merge(Rect2(foot - Vector2(width * 0.5, height), Vector2(width, height))).grow(24.0)
+	var geometry := SpriteGeometry.placement(b, texture, TW, TH, grounding_enabled)
+	return footprint_rect.merge(geometry["rect"]).grow(24.0)
 
 func _draw_ground() -> void:
+	if not grounding_enabled:
+		_draw_legacy_ground()
+		return
+	if placement_fid() != "":
+		for x in Game.unlocked_w + 1:
+			var major := x % 4 == 0
+			draw_line(corner(float(x), 0.0), corner(float(x), float(Game.unlocked_h)),
+				Color(0.30, 0.58, 0.95, 0.30 if major else 0.13), 1.4 if major else 1.0, true)
+		for y in Game.unlocked_h + 1:
+			var major := y % 4 == 0
+			draw_line(corner(0.0, float(y)), corner(float(Game.unlocked_w), float(y)),
+				Color(0.30, 0.58, 0.95, 0.30 if major else 0.13), 1.4 if major else 1.0, true)
+	# 扩张提示（阶段 D）：把"还能征的地"用金色斜纹条带标出来，让玩家看得见扩张目标。
+	var pend: Vector2i = Game.pending_land()
+	if pend.x > 0:
+		for y in Game.unlocked_h:
+			var c3 := Vector2i(Game.unlocked_w, y)
+			draw_colored_polygon(cell_diamond(c3), Color(1.0, 0.85, 0.35, 0.28))
+		draw_line(corner(float(Game.unlocked_w), 0.0), corner(float(Game.unlocked_w), float(Game.unlocked_h)),
+			Color(1.0, 0.9, 0.4, 0.8), 2.6, true)
+	if pend.y > 0:
+		for x in Game.unlocked_w:
+			var c4 := Vector2i(x, Game.unlocked_h)
+			draw_colored_polygon(cell_diamond(c4), Color(1.0, 0.85, 0.35, 0.28))
+		draw_line(corner(0.0, float(Game.unlocked_h)), corner(float(Game.unlocked_w), float(Game.unlocked_h)),
+			Color(1.0, 0.9, 0.4, 0.8), 2.6, true)
+	if placement_fid() != "":
+		for i in Game.buildings.size():
+			var tier: Dictionary = Game.region_tier_for(i)
+			if int(tier["count"]) < 3:
+				continue
+			var b: Dictionary = Game.buildings[i]
+			var col: Color = ConfigDB.theme_color(String(b["theme"]))
+			col.a = 0.14
+			draw_colored_polygon(footprint(b), col)
+
+func _draw_legacy_ground() -> void:
 	# 常态画面只保留连续地坪；结构网格进入建造模式后再出现，避免网格和贴图底座互相暴露透视差。
 	var island := PackedVector2Array([
 		corner(0.0, 0.0), corner(float(Game.unlocked_w), 0.0),
@@ -289,24 +341,23 @@ func _draw_building(idx: int) -> void:
 			mod = Color(1.0, 0.62, 0.52)
 		elif Game.is_hacked(b):
 			mod = Color(0.62, 0.95, 1.15)
-		# 用地块接触阴影代替高对比度黑色地皮，贴图边缘会和连续地坪自然过渡。
-		var contact := PackedVector2Array()
-		for p: Vector2 in footprint(b):
-			contact.append(p + Vector2(0, 2.5))
-		draw_colored_polygon(contact, Color(0.0, 0.0, 0.0, 0.18 if s >= 2 else 0.10))
-		if s >= 2:
-			draw_colored_polygon(footprint(b), Color(0.025, 0.03, 0.065, 0.42))
-		var cover := 0.62 if s == 1 else 1.05
-		var dest_w := float(s) * TW * cover
-		var dest_h := dest_w * float(tex.get_height()) / float(tex.get_width())
-		# 前角直接对齐地块前端；小植物的茎落在地块正中，光晕可以露在外面。
-		var foot := c2 if s >= 2 else (c0 + c2) * 0.5 + Vector2(0, 3.0)
-		var rect := _draw_bottom(tex, foot, dest_w, dest_h, false, mod)
+		if not grounding_enabled:
+			var contact := PackedVector2Array()
+			for point: Vector2 in footprint(b):
+				contact.append(point + Vector2(0, 2.5))
+			draw_colored_polygon(contact, Color(0, 0, 0, 0.18 if s >= 2 else 0.10))
+			if s >= 2:
+				draw_colored_polygon(footprint(b), Color(0.025, 0.03, 0.065, 0.42))
+		var geometry := SpriteGeometry.placement(b, tex, TW, TH, grounding_enabled)
+		if grounding_enabled:
+			_draw_contact(geometry)
+		var rect: Rect2 = geometry["rect"]
+		draw_texture_rect(tex, rect, false, mod)
 		sprite_top = Vector2(rect.position.x + rect.size.x * 0.5, rect.position.y)
 		if bool(b.get("damaged", false)):
 			draw_line(rect.position, rect.position + rect.size, Color(1.0, 0.35, 0.25, 0.55), 2.0, true)
 		if Game.combo_mult_for(idx) > 1.05:
-			draw_circle(sprite_top + Vector2(-dest_w * 0.28, 8), 4.0, Color(1.0, 0.85, 0.35, 0.95))
+			draw_circle(sprite_top + Vector2(-rect.size.x * 0.28, 8), 4.0, Color(1.0, 0.85, 0.35, 0.95))
 
 	if int(b["bid"]) == selected_bid:
 		var f := footprint(b)
@@ -328,7 +379,7 @@ func _draw_building(idx: int) -> void:
 
 func _draw_resident(r) -> void:
 	# 格子坐标是地块的后角，人要站在地块中心，脚才落在砖面上
-	var foot := iso(r.pos + Vector2(0.5, 0.5)) + Vector2(0, 8)
+	var foot := iso(r.pos + Vector2(0.5, 0.5)) + Vector2(0, 1 if grounding_enabled else 8)
 	var moving: bool = int(r.state) == Resident.State.MOVE and not r.path.is_empty()
 	if moving:
 		var nxt: Vector2 = iso(Vector2(r.path[0]))
@@ -455,14 +506,9 @@ func _draw_hover() -> void:
 	draw_polyline(PackedVector2Array([d[0], d[1], d[2], d[3], d[0]]), col, 2.5, true)
 	var ghost: Texture2D = _bank.building_tex(fid, build_rot)
 	if ghost != null:
-		var cover := 0.62 if s == 1 else 1.05
-		var dest_w := float(s) * TW * cover
-		var dest_h := dest_w * float(ghost.get_height()) / float(ghost.get_width())
-		var c0 := corner(float(gx), float(gy))
-		var c2 := corner(float(gx + s), float(gy + s))
-		var foot := c2 if s >= 2 else (c0 + c2) * 0.5 + Vector2(0, 3.0)
-		var tint := Color(1, 1, 1, 0.78) if ok else Color(1.0, 0.45, 0.45, 0.55)
-		_draw_bottom(ghost, foot, dest_w, dest_h, false, tint)
+		var geometry := SpriteGeometry.placement({"fid": fid, "gx": gx, "gy": gy, "size": s, "rot": build_rot}, ghost, TW, TH, grounding_enabled)
+		var tint := Color(1, 1, 1, 0.78) if ok else Color(1, 0.45, 0.45, 0.55)
+		draw_texture_rect(ghost, geometry["rect"], false, tint)
 
 func _draw_floaters() -> void:
 	for f: Dictionary in _floaters:
@@ -662,3 +708,17 @@ func _check_region_banner(gx: int, gy: int) -> void:
 	if int(tier["count"]) == 3:
 		var b: Dictionary = Game.buildings[idx]
 		EventBus.notice.emit("%s区连成 3 栋了，收入 ×%.1f" % [ConfigDB.theme_name(String(b["theme"])), float(tier["mult"])])
+
+func set_grounding_enabled(value: bool) -> void:
+	grounding_enabled = value
+
+func _draw_contact(geometry: Dictionary) -> void:
+	var edge: PackedVector2Array = geometry["edge"]
+	if edge.is_empty():
+		_shadow(geometry["foot"], 9.0)
+		return
+	var shadow := PackedVector2Array()
+	for point in edge:
+		shadow.append(point + Vector2(0, 1))
+	draw_polyline(shadow, Color(0.008, 0.012, 0.020, 0.14), 6.0, true)
+	draw_polyline(shadow, Color(0.008, 0.012, 0.020, 0.35), 2.6, true)

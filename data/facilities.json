@@ -14,7 +14,27 @@
     "satisfy": {
       "health": 1
     },
-    "desc": "治疗受伤居民"
+    "desc": "治疗受伤居民",
+    "grounding": {
+      "0": {
+        "image_size": [
+          420,
+          417
+        ],
+        "contact": [
+          241,
+          410
+        ],
+        "west": [
+          32,
+          354
+        ],
+        "east": [
+          414,
+          351
+        ]
+      }
+    }
   },
   {
     "id": "netrunner_den",
@@ -93,7 +113,27 @@
     "satisfy": {
       "hunger": 1
     },
-    "desc": "满足饥饿需求"
+    "desc": "满足饥饿需求",
+    "grounding": {
+      "0": {
+        "image_size": [
+          380,
+          420
+        ],
+        "contact": [
+          211,
+          413
+        ],
+        "west": [
+          18,
+          356
+        ],
+        "east": [
+          375,
+          358
+        ]
+      }
+    }
   },
   {
     "id": "neon_bar",
@@ -110,7 +150,27 @@
     "satisfy": {
       "fun": 0.8
     },
-    "desc": "满足娱乐需求"
+    "desc": "满足娱乐需求",
+    "grounding": {
+      "0": {
+        "image_size": [
+          374,
+          420
+        ],
+        "contact": [
+          199,
+          407
+        ],
+        "west": [
+          5,
+          351
+        ],
+        "east": [
+          364,
+          353
+        ]
+      }
+    }
   },
   {
     "id": "graffiti_wall",

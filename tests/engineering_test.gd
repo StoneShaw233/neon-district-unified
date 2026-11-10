@@ -218,6 +218,8 @@ func run(main) -> int:
 	_expect("出售废品" in labels and not "知识点" in labels and not "强化剂" in labels, "workbench UI uses sale instead of knowledge exchange")
 	var ui_suite = load("res://tests/ui_layout_test.gd").new()
 	failures += await ui_suite.run(main)
+	var ground_suite = load("res://tests/grounding_test.gd").new()
+	failures += await ground_suite.run(main)
 	print("ENGINEERING TOTAL: %d checks, %d failures" % [checks, failures])
 	return failures
 

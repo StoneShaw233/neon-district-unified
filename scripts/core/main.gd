@@ -89,6 +89,17 @@ func _export_smoke() -> void:
 	if not UIFont.get_font().has_char(0x9713) or not UIFont.get_font().has_char(0x8857):
 		print("EXPORT SMOKE FAIL: Chinese glyphs unavailable")
 		failures += 1
+	world.set_grounding_enabled(true)
+	world._surface.sync()
+	for fid in ["neon_noodle", "neon_bar", "underground_clinic"]:
+		var row := {"fid": fid, "gx": 1, "gy": 1, "size": 2, "rot": 0}
+		var geometry: Dictionary = world.SpriteGeometry.placement(row, world._bank.building_tex(fid, 0), world.TW, world.TH)
+		if not geometry["calibrated"]:
+			print("EXPORT SMOKE FAIL: grounding metadata unavailable: " + fid)
+			failures += 1
+	if world._surface._mesh == null:
+		print("EXPORT SMOKE FAIL: continuous ground mesh unavailable")
+		failures += 1
 	Game.new_game()
 	if not Game.save_slot(true) or not Game.load_slot(true):
 		failures += 1

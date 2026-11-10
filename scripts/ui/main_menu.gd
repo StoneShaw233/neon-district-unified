@@ -12,6 +12,8 @@ var _continue: Button
 var _load: Button
 var _full: Button
 var _vsync: Button
+var _ground_button: Button
+var _grounding := true
 var _volume: HSlider
 var _legacy_hint: Label
 var _volume_label: Label
@@ -68,6 +70,8 @@ func _ready() -> void:
 	_settings.add_child(_full)
 	_vsync = _btn("垂直同步：开", Color(0.7, 0.9, 1.0), _toggle_vsync)
 	_settings.add_child(_vsync)
+	_ground_button = _btn("地图：连续铺装", Color(0.7, 0.9, 1.0), _toggle_ground)
+	_settings.add_child(_ground_button)
 	_volume_label = UIStyle.label(13, UIStyle.MUTED)
 	_settings.add_child(_volume_label)
 	_volume = HSlider.new()
@@ -120,6 +124,7 @@ func _refresh() -> void:
 	_legacy_hint.visible = not legacy.is_empty()
 	_full.text = "显示：全屏" if _fullscreen else "显示：窗口"
 	_vsync.text = "垂直同步：开" if _vsync_on else "垂直同步：关"
+	_ground_button.text = "地图：连续铺装" if _grounding else "地图：原版"
 	_volume_label.text = "主音量  %d" % _volume_pct
 	_volume.set_value_no_signal(_volume_pct)
 
@@ -222,10 +227,11 @@ func _on_volume(v: float) -> void:
 
 func _load_settings() -> void:
 	var cf := ConfigFile.new()
-	if cf.load(SETTINGS_PATH) != OK:
+	if cf.load(settings_path()) != OK:
 		return
 	_fullscreen = bool(cf.get_value("video", "fullscreen", false))
 	_vsync_on = bool(cf.get_value("video", "vsync", true))
+	_grounding = bool(cf.get_value("video", "grounding", true))
 	_volume_pct = clampi(int(cf.get_value("audio", "volume", 80)), 0, 100)
 
 
@@ -233,11 +239,15 @@ func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("video", "fullscreen", _fullscreen)
 	cf.set_value("video", "vsync", _vsync_on)
+	cf.set_value("video", "grounding", _grounding)
 	cf.set_value("audio", "volume", _volume_pct)
-	cf.save(SETTINGS_PATH)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(settings_path().get_base_dir()))
+	cf.save(settings_path())
 
 
 func _apply_settings() -> void:
+	if hud != null and hud.view != null:
+		hud.view.set_grounding_enabled(_grounding)
 	var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if _fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
 	DisplayServer.window_set_mode(mode)
 	var vs := DisplayServer.VSYNC_ENABLED if _vsync_on else DisplayServer.VSYNC_DISABLED
@@ -254,3 +264,13 @@ func _apply_settings() -> void:
 func _settings_from_game() -> void:
 	_on_return()
 	_show_settings()
+
+func _toggle_ground() -> void:
+	_grounding = not _grounding
+	_apply_settings()
+	_save_settings()
+	_refresh()
+
+static func settings_path() -> String:
+	var slot: String = Game._Save.slot_path()
+	return SETTINGS_PATH if slot == Game._Save.PATH else slot.get_base_dir().path_join("settings.cfg")

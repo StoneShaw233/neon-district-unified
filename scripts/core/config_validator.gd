@@ -68,6 +68,7 @@ static func validate(tables: Dictionary, check_assets: bool = true) -> PackedStr
 		return errors
 	for f in ids["facilities"].values():
 		var where := "facilities.json:" + String(f["id"])
+		_validate_grounding(errors, where, f)
 		_ref(errors, where, "theme", f.get("theme"), ids["themes"])
 		if not f.get("implemented", false) is bool:
 			errors.append(where + ".implemented: 必须是布尔值")
@@ -172,3 +173,29 @@ static func _map(errors: PackedStringArray, where: String, field: String, value:
 		var v = value[k]
 		if not keys.has(k) or not (v is int or v is float) or not is_finite(float(v)) or float(v) < 0.0:
 			errors.append(where + "." + field + "." + str(k) + ": 未知属性或非法数值")
+
+static func _validate_grounding(errors: PackedStringArray, where: String, facility: Dictionary) -> void:
+	if not facility.has("grounding"):
+		return
+	var data = facility["grounding"]
+	if not data is Dictionary:
+		errors.append(where + ".grounding: 必须是按朝向定义的对象")
+		return
+	for rotation in data:
+		var entry = data[rotation]
+		var at := where + ".grounding." + str(rotation)
+		if not ["0", "1", "2", "3"].has(rotation) or not entry is Dictionary:
+			errors.append(at + ": 朝向或记录类型错误")
+			continue
+		var dimensions = entry.get("image_size")
+		if not dimensions is Array or dimensions.size() != 2 or not _integer(dimensions[0], 1, 8192) or not _integer(dimensions[1], 1, 8192):
+			errors.append(at + ".image_size: 缺少有效原图尺寸")
+			continue
+		var valid := true
+		for key in ["contact", "west", "east"]:
+			var point = entry.get(key)
+			if not point is Array or point.size() != 2 or not _integer(point[0], 0, dimensions[0]) or not _integer(point[1], 0, dimensions[1]):
+				errors.append(at + "." + key + ": 接地点必须位于原图内")
+				valid = false
+		if valid and (entry["west"][0] >= entry["east"][0] or entry["contact"][0] <= entry["west"][0] or entry["contact"][0] >= entry["east"][0]):
+			errors.append(at + ": 左右接地点次序错误")
