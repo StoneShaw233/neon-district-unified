@@ -1,5 +1,5 @@
 extends Control
-## 开局主界面。街区在后面照常画着，点选之后才开始模拟。
+## 开局主界面。独立夜城背景，进入游戏后显示街区。
 
 const UIStyle := preload("res://scripts/ui/ui_style.gd")
 const SETTINGS_PATH := "user://settings.cfg"
@@ -26,8 +26,10 @@ func _ready() -> void:
 	EventBus.settings_requested.connect(_settings_from_game)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	if hud != null and hud.view != null:
+		hud.view.visible = false
 	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.02, 0.05, 0.62)
+	dim.color = Color(0.02, 0.02, 0.05, 0.18)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
@@ -187,6 +189,8 @@ func _enter_play(show_tip: bool) -> void:
 	visible = false
 	if hud != null:
 		hud.visible = true
+		if hud.view != null:
+			hud.view.visible = true
 	if Game.speed <= 0:
 		Game.set_speed(1)
 	else:
@@ -200,6 +204,8 @@ func _on_return() -> void:
 	Game.set_speed(0)
 	if hud != null:
 		hud.visible = false
+		if hud.view != null:
+			hud.view.visible = false
 	visible = true
 	_show_home()
 

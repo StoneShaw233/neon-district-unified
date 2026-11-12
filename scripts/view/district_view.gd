@@ -212,20 +212,14 @@ func _draw_ground() -> void:
 			var major := y % 4 == 0
 			draw_line(corner(0.0, float(y)), corner(float(Game.unlocked_w), float(y)),
 				Color(0.30, 0.58, 0.95, 0.30 if major else 0.13), 1.4 if major else 1.0, true)
-	# 扩张提示（阶段 D）：把"还能征的地"用金色斜纹条带标出来，让玩家看得见扩张目标。
+	# 待征地用短警示段提示，避免整条金色面遮住排水槽和矮侧墙。
 	var pend: Vector2i = Game.pending_land()
 	if pend.x > 0:
-		for y in Game.unlocked_h:
-			var c3 := Vector2i(Game.unlocked_w, y)
-			draw_colored_polygon(cell_diamond(c3), Color(1.0, 0.85, 0.35, 0.28))
-		draw_line(corner(float(Game.unlocked_w), 0.0), corner(float(Game.unlocked_w), float(Game.unlocked_h)),
-			Color(1.0, 0.9, 0.4, 0.8), 2.6, true)
+		for y in range(1, Game.unlocked_h, 3):
+			draw_line(corner(float(Game.unlocked_w) + 0.43, float(y)), corner(float(Game.unlocked_w) + 0.43, float(y) + 0.6), Color(0.78, 0.63, 0.32, 0.72), 2.0, true)
 	if pend.y > 0:
-		for x in Game.unlocked_w:
-			var c4 := Vector2i(x, Game.unlocked_h)
-			draw_colored_polygon(cell_diamond(c4), Color(1.0, 0.85, 0.35, 0.28))
-		draw_line(corner(0.0, float(Game.unlocked_h)), corner(float(Game.unlocked_w), float(Game.unlocked_h)),
-			Color(1.0, 0.9, 0.4, 0.8), 2.6, true)
+		for x in range(1, Game.unlocked_w, 3):
+			draw_line(corner(float(x), float(Game.unlocked_h) + 0.43), corner(float(x) + 0.6, float(Game.unlocked_h) + 0.43), Color(0.78, 0.63, 0.32, 0.72), 2.0, true)
 	if placement_fid() != "":
 		for i in Game.buildings.size():
 			var tier: Dictionary = Game.region_tier_for(i)

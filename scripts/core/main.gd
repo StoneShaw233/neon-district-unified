@@ -13,6 +13,13 @@ func _ready() -> void:
 	world = get_node("World")
 	camera = get_node("Camera2D")
 	hud = get_node("UI/HUD")
+	var backdrop := CanvasLayer.new()
+	backdrop.name = "Environment"
+	backdrop.layer = -10
+	var environment = preload("res://scripts/view/environment_background.gd").new()
+	environment.world = world
+	backdrop.add_child(environment)
+	add_child(backdrop)
 	world.camera = camera
 	hud.view = world
 	hud.visible = false

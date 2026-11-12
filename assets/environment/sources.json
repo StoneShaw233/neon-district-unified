@@ -1,0 +1,14 @@
+{
+  "menu_background": {
+    "file": "menu_background.png",
+    "source": "复用“生成城市地基与背景素材”对话已有素材，未重绘",
+    "thread": "01a1ce88-8010-7d31-9d91-b4cafcfe5dd4"
+  },
+  "district_background": {
+    "file": "district_background.png",
+    "tool": "内置 image_gen",
+    "date": "2026-11-12",
+    "reference": "另一工程 assets/environment/game_background.png，工业城区背景",
+    "prompt": "Edit target: the attached industrial game background. Create a production background for the Chinese pixel-art cyberpunk neighborhood management game Neon District. Keep its dark navy slate palette and subtle cyan/amber night city mood, but redesign the composition as quiet peripheral atmosphere behind a movable isometric playable neighborhood. Wide 16:9 landscape. Move all distant industrial city silhouettes, elevated rail and apartment window lights to the uppermost 18 percent; very low contrast blue atmospheric haze, fewer lit windows. The entire lower 82 percent must be a nearly uniform extremely dark blue-charcoal industrial ground/haze (#101923 to #18222c), with only very sparse soft worn patches. No large slabs, no foreground walls, fences, lamps, pipes, traffic, objects, perspective grid, diagonally crossing streets, island, platform or buildings in the central and lower area. No text, lettering, UI, logos, people. Pixel-art game background, restrained texture, crisp clustered pixels in upper skyline, subdued flat field below to avoid conflicting perspective with live isometric geometry. This is an actual background asset, not a screenshot or mockup."
+  }
+}
