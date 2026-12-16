@@ -45,7 +45,7 @@ static func _income_details(game: Node, b: Dictionary, region: float, combo: flo
 	if String(b["theme"]) == "corporate":
 		for other in layout:
 			if String(other["fid"]) == "arasaka_branch":
-				factors.append({"label": "荒坂分部", "mult": 2.0})
+				factors.append({"label": "荒坂分部", "mult": 1.3})
 				break
 	if bool(b.get("damaged", false)):
 		factors.append({"label": "建筑受损", "mult": 0.55})

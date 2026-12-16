@@ -110,7 +110,7 @@ func _expand_card(st: Dictionary, axis: String, title_fmt: String, subtitle: Str
 	col.add_child(btn)
 	if step <= 0:
 		var capped := UIStyle.label(11, UIStyle.DIM)
-		capped.text = "· 已拿满当前星级的土地上限，升星即可解锁更多"
+		capped.text = "· 该方向已达最终上限" if Game.star >= 4 else "· 已达当前上限，升星解锁更多"
 		capped.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		col.add_child(capped)
 	elif not can:

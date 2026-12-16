@@ -116,6 +116,8 @@ func _make_card(g: Dictionary) -> PanelContainer:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.clip_text = true
 	head.add_child(title)
+	var tier := int(g.get("star", 1))
+	head.add_child(UIStyle.chip("精英" if tier == 4 else ("进阶" if tier == 3 else "普通"), UIStyle.GOLD if tier == 4 else UIStyle.MUTED))
 	head.add_child(UIStyle.chip(String(g["type"]), accent))
 	var intel := Game.intel_power_mult()
 	if intel > 1.001:

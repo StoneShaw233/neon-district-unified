@@ -29,7 +29,9 @@ func refresh() -> void:
 		var wid := String(w["id"])
 		var refs: Dictionary = _rows[wid]
 		refs["name"].add_theme_color_override("font_color", UIStyle.INK if Game.star >= int(w["star"]) else UIStyle.DIM)
-		refs["lock"].visible = Game.star < int(w["star"])
+		var needs_star := Game.star < int(w.star)
+		refs["lock"].visible = needs_star or not Game.weapon_shop_available(w)
+		refs["lock"].get_child(0).text = ("需 %d★" % int(w.star)) if needs_star else ("需武器店" if int(w.star) <= 2 else "需黑市")
 		var held := int(Game.warehouse.get(wid, 0))
 		refs["held"].text = "仓库 ×%d" % held
 		refs["held"].visible = held > 0

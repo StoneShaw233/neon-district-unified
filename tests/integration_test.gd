@@ -16,7 +16,7 @@ func _fresh() -> void:
 	Game.at_menu = false
 	Game.set_speed(0)
 	Game.money = 100000
-	Game.star = 10
+	Game.star = Game.MAX_STAR
 
 func run(main) -> int:
 	var hud = main.hud
@@ -31,7 +31,7 @@ func run(main) -> int:
 	_expect(is_equal_approx(Game.combo_mult_for(1), 1.3), "second cluster stays active after removal")
 	var bank = main.world._bank
 	for f in ConfigDB.facility_list:
-		_expect(bank.building_tex(String(f["id"]), 0) != null, "building art: " + String(f["id"]))
+		_expect((bank.building_tex(String(f["id"]), 0) != null) == bool(f.implemented), "building art: " + String(f["id"]))
 
 	_fresh()
 	_expect(Game.build("neon_noodle", 5, 5), "build entrance fixture")
@@ -256,7 +256,7 @@ func _layout_cases(main) -> void:
 	_expect(view.moving_bid == -1 and view.build_mode == "", "new session clears pending placement")
 
 	_fresh()
-	for entry in [["neon_noodle", 2, 2], ["neon_bar", 4, 2], ["used_cyber_stall", 6, 2], ["biolum_tree", 3, 4], ["data_flower", 8, 4], ["netrunner_den", 8, 2], ["corp_office", 12, 2], ["underground_casino", 12, 6]]:
+	for entry in [["neon_noodle", 2, 2], ["neon_bar", 4, 2], ["used_cyber_stall", 6, 2], ["biolum_tree", 3, 4], ["chrome_vine", 8, 4], ["netrunner_den", 8, 2], ["corp_office", 12, 2], ["neon_dance_club", 12, 6]]:
 		_expect(Game.build(entry[0], entry[1], entry[2]), "build income fixture")
 	for i in Game.buildings.size():
 		var b: Dictionary = Game.buildings[i]

@@ -165,9 +165,9 @@ func _function_tag(f: Dictionary) -> String:
 		"legendary":
 			bits.append("传奇·全图限1")
 		"rest":
-			bits.append("住所")
+			bits.append("人口 +4 · 最多4栋")
 	if String(f["id"]) == "hack_bench":
-		bits.append("垃圾换知识")
+		return "研究 · 出售废品"
 	if bits.is_empty():
 		return "客流收入 €%d/次" % int(f.get("income", 0))
 	return " · ".join(bits)
@@ -175,8 +175,8 @@ func _function_tag(f: Dictionary) -> String:
 func _make_card(f: Dictionary) -> PanelContainer:
 	var fid := String(f["id"])
 	var accent: Color = ConfigDB.theme_color(String(f["theme"]))
-	var need := Game.building_star_req(String(f["id"]))
-	var locked: bool = Game.star < need
+	var reason := Game.building_lock(fid)
+	var locked := not reason.is_empty()
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(156, 72)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -204,7 +204,7 @@ func _make_card(f: Dictionary) -> PanelContainer:
 	name.clip_text = true
 	col.add_child(name)
 	var price := UIStyle.label(12, UIStyle.MONEY if not locked else Color(1.0, 0.84, 0.45))
-	price.text = ("升到 %d★" % need) if locked else "€%s" % UIStyle.group(Game.facility_cost(f))
+	price.text = reason if locked else "€%s" % UIStyle.group(Game.facility_cost(f))
 	col.add_child(price)
 	# 功能标识：一行为什么要建它（豆包评审：卡片看不出用途，新手难判优先级）。
 	var fn := UIStyle.label(10, Color(0.66, 0.78, 0.9))

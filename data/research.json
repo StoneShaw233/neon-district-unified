@@ -1,38 +1,38 @@
 [
   {
-    "id": "cyberware_tech",
-    "name": "义体改装技术",
-    "prereq": "cyberware_shop",
-    "cost": 900,
-    "hours": 5,
-    "unlocks": "used_cyber_stall",
-    "desc": "解锁后可从二手义体摊先买 ★★"
-  },
-  {
     "id": "neural_protocol",
-    "name": "神经接口协议",
-    "prereq": "secret_server",
+    "name": "神经接口",
+    "prereq": "hack_bench",
     "cost": 700,
-    "hours": 4,
-    "unlocks": "data_broker",
-    "desc": "数据交易所提前 1 星可建"
+    "hours": 12,
+    "unlocks": "secret_server",
+    "desc": "后续研究提速 20%"
   },
   {
     "id": "corp_encryption",
-    "name": "企业加密破解",
-    "prereq": "data_broker",
+    "name": "企业通讯",
+    "prereq": "hack_bench",
     "cost": 1100,
-    "hours": 6,
-    "unlocks": "luxury_apartment",
-    "desc": "豪华公寓提前 1 星可建"
+    "hours": 18,
+    "unlocks": "data_broker",
+    "desc": "参与黑客帝国组合"
   },
   {
     "id": "underground_engineering",
-    "name": "地下结构工程",
-    "prereq": "underground_clinic",
+    "name": "全息娱乐",
+    "prereq": "hack_bench",
     "cost": 500,
-    "hours": 3,
+    "hours": 12,
     "unlocks": "holo_theater",
-    "desc": "全息影院提前 1 星可建"
+    "desc": "参与赛博秋叶原组合"
+  },
+  {
+    "id": "cyberware_tech",
+    "name": "义体改装",
+    "prereq": "hack_bench",
+    "cost": 900,
+    "hours": 24,
+    "unlocks": "cyberware_shop",
+    "desc": "开放进阶义体购买"
   }
 ]

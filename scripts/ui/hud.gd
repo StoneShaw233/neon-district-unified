@@ -48,6 +48,7 @@ var _ask: PanelContainer
 var _intro_warn: PanelContainer
 var _intro_body: Label
 var _news: PanelContainer
+var _district_photo: TextureRect
 var _news_title: Label
 var _news_body: Label
 var _news_queue: Array[Dictionary] = []
@@ -129,7 +130,7 @@ func _process(delta: float) -> void:
 	_clock_label.text = "第%d天 %02d:00" % [
 		Game.day(), Game.hour_of_day()]
 	_pop_label.text = "居民 %d / %d" % [Game.residents.size(), Game.resident_cap()]
-	_satisfaction_label.text = "满意度 %.0f%%" % _avg_satisfaction()
+	_satisfaction_label.text = "满意度 %d%%" % floori(_avg_satisfaction())
 	_gig_badge.text = str(Game.gig_board.size())
 	_gig_badge.visible = not Game.gig_board.is_empty()
 	_event_button.visible = not Game.boss.is_empty() or not Game.current_event().is_empty()
@@ -741,8 +742,8 @@ func _tick_goal_card() -> void:
 		_goal_action.visible = false
 		var req := Game._next_star_req()
 		_goal_title.text = "下一目标 · %d 星" % (Game.star + 1) if not req.is_empty() else "最高星级 · 自由经营"
-		_goal_text.text = Game._req_progress(req) if not req.is_empty() else Game.star_title()
-		_goal_hint.text = "完成剩余条件即可升星" if not req.is_empty() else "继续经营，发现更多建筑相性"
+		_goal_text.text = "\n".join(Game.star_progress().remaining) if not req.is_empty() else Game.star_title()
+		_goal_hint.text = ["", "相性需四向贴边，委托需成功。", "同主题建筑贴边，威胁离开即算处理。", "仅统计顾客消费，委托可培养居民。", "地标可选创伤小队总部或来生俱乐部。", "继续经营，发现更多建筑相性。"][Game.star]
 		_goal_card.tooltip_text = Game.next_goal()
 		_goal_bar.max_value = 100
 		_goal_bar.value = _star_ratio() * 100
@@ -884,34 +885,7 @@ func _paint_rail() -> void:
 		b.add_theme_stylebox_override("pressed", UIStyle.button_box(accent, true))
 
 func _star_ratio() -> float:
-	var req := {}
-	for r in Game.STAR_REQS:
-		if int(r["star"]) == Game.star + 1:
-			req = r
-			break
-	if req.is_empty():
-		return 1.0
-	var n := 0
-	var acc := 0.0
-	var cur := {
-		"gigs": Game.gigs_done,
-		"bosses": Game.bosses_killed,
-		"handled": Game.threats_handled,
-		"rep": Game.rep,
-		"buildings": Game.buildings.size(),
-		"t5": Game.t5_gigs_done,
-		"maxed": Game.maxed_building_count(),
-		"resident_level": Game.highest_resident_level(),
-	}
-	for key in cur.keys():
-		var goal := int(req.get(key, 0))
-		if goal <= 0:
-			continue
-		n += 1
-		acc += clampf(float(cur[key]) / float(goal), 0.0, 1.0)
-	if n == 0:
-		return 1.0
-	return acc / float(n)
+	return Game.star_progress().ratio
 
 func _avg_satisfaction() -> float:
 	if Game.residents.is_empty():
@@ -1064,6 +1038,12 @@ func _build_news() -> void:
 	_news_title = UIStyle.label(18, UIStyle.GOLD)
 	_news_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_news_title)
+	_district_photo = TextureRect.new()
+	_district_photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_district_photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_district_photo.custom_minimum_size = Vector2(400, 206)
+	_district_photo.hide()
+	col.add_child(_district_photo)
 	_news_body = UIStyle.label(13, UIStyle.INK)
 	_news_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_news_body.custom_minimum_size = Vector2(400, 0)
@@ -1086,14 +1066,33 @@ func _show_next_news() -> void:
 	var item: Dictionary = _news_queue.pop_front()
 	_news_title.text = String(item["title"])
 	_news_body.text = String(item["body"])
+	_district_photo.hide()
+	_news.offset_top = -120
+	_news.offset_bottom = 120
+	if _news_title.text == "传奇街区落成":
+		_news.offset_top = -185
+		_news.offset_bottom = 185
+		if DisplayServer.get_name() != "headless":
+			_capture_district()
 	_news.visible = true
 	_sync_modals()
 	if _menu != null:
 		_menu.visible = false
 
+func _capture_district() -> void:
+	hide()
+	await RenderingServer.frame_post_draw
+	show()
+	if _news.visible and _news_title.text == "传奇街区落成":
+		var photo := get_viewport().get_texture().get_image()
+		if photo != null:
+			_district_photo.texture = ImageTexture.create_from_image(photo)
+			_district_photo.show()
+
 func _dismiss_news() -> void:
 	if _news != null:
 		_news.visible = false
+		_district_photo.texture = null
 	_show_next_news()
 	if _news_queue.is_empty() and not _news.visible:
 		Game.resume_from("news")

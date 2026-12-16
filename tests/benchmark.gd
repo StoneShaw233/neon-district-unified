@@ -7,18 +7,18 @@ var failures := 0
 func run(main) -> int:
 	Engine.max_fps = 60
 	var samples: Array = []
-	for spec in [[12, 8], [64, 48], [192, 98]]:
+	for spec in [[12, 8], [64, 24], [112, 40]]:
 		Game.new_game()
 		Game.at_menu = false
 		Game.set_speed(0)
-		Game.star = 10
+		Game.star = Game.MAX_STAR
 		Game.money = 1000000
-		Game.unlocked_w = 50
-		Game.unlocked_h = 40
+		Game.unlocked_w = 32
+		Game.unlocked_h = 24
 		Game.buildings.clear()
 		for i in int(spec[0]):
-			var fid: String = ["neon_noodle", "neon_bar", "used_cyber_stall"][i % 3]
-			Game.buildings.append(Building.create(ConfigDB.facilities[fid], i + 1, (i % 24) * 2, (i / 24) * 3, 0).to_state())
+			var fid: String = "luxury_apartment" if i < 4 else ["neon_noodle", "neon_bar", "used_cyber_stall"][i % 3]
+			Game.buildings.append(Building.create(ConfigDB.facilities[fid], i + 1, (i % 16) * 2, (i / 16) * 3, 0).to_state())
 		Game._next_bid = Game.buildings.size() + 1
 		Game._rebuild_walk_grid()
 		Game._region_dirty = true

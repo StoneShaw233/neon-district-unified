@@ -105,10 +105,10 @@ func selftest_simplified() -> int:
 	r.injured_until = 0
 	var path := "user://tests/simplified-legacy/slot.json"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
-	for suffix in ["", ".bak", ".legacy-v2.json", ".bak.legacy-v1.json"]:
+	for suffix in ["", ".bak", ".legacy-v3.json", ".bak.legacy-v1.json"]:
 		if FileAccess.file_exists(path + suffix):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	var legacy := "{\"v\":2,\"money\":123,\"old_data\":\"preserve\"}"
+	var legacy := "{\"v\":3,\"money\":123,\"old_data\":\"preserve\"}"
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(legacy)
 	file.close()
@@ -117,11 +117,11 @@ func selftest_simplified() -> int:
 	file.close()
 	expect.call(not Save.legacy_message(path).is_empty() and Save.read_state(path).is_empty(), "old save has explicit restart notice")
 	expect.call(Save.write_state(Game.to_state(), path), "new save succeeds after legacy backup")
-	expect.call(FileAccess.get_file_as_string(path + ".legacy-v2.json") == legacy, "legacy main preserved byte for byte")
+	expect.call(FileAccess.get_file_as_string(path + ".legacy-v3.json") == legacy, "legacy main preserved byte for byte")
 	expect.call(FileAccess.file_exists(path + ".bak.legacy-v1.json"), "legacy backup also preserved")
 	expect.call(Save.legacy_message(path).is_empty(), "valid new save removes restart notice")
 	expect.call(Save.write_state(Game.to_state(), path), "repeated save succeeds without new backup names")
-	expect.call(FileAccess.get_file_as_string(path + ".legacy-v2.json") == legacy, "repeated save keeps original legacy snapshot")
+	expect.call(FileAccess.get_file_as_string(path + ".legacy-v3.json") == legacy, "repeated save keeps original legacy snapshot")
 	Game.new_game()
 	Game.at_menu = false
 	Game.set_speed(1)
@@ -137,22 +137,6 @@ func selftest_simplified() -> int:
 	print("SIMPLIFIED TOTAL: %d checks, %d failures" % result)
 	return result[1]
 
-func _test_legend_building(fid: String, gx: int, gy: int) -> void:
-	var f: Dictionary = ConfigDB.get_facility(fid)
-	Game.buildings.append({
-		"bid": Game._next_bid, "fid": fid, "name": f["name"], "theme": f["theme"],
-		"tag": f.get("tag", ""), "satisfy": {}, "base_income": int(f["income"]),
-		"cost": int(f["cost"]), "level": 1, "gx": gx, "gy": gy, "size": int(f["size"]),
-		"rot": 0, "visits": 0, "damaged": false, "disabled_until": 0,
-	})
-	Game._next_bid += 1
-	Game._reindex_occupancy()
-	Game._region_dirty = true
-	Game._scan_combos()
-
-## 交换（年度大赏与周目结算，阶段 12）
-
-## 年度大赏：收入最高的建筑 + 讨伐贡献最高的居民，各发一笔奖金。
 func selftest_stage2() -> int:
 	var fails := 0
 	Game.new_game()
@@ -218,7 +202,7 @@ func selftest_stage4() -> int:
 	if ConfigDB.weapon_list.size() != 11:
 		print("STAGE4 FAIL: weapons=%d (want 11)" % ConfigDB.weapon_list.size())
 		fails += 1
-	if not Game.buy_weapon("knife"):
+	if Game.can_buy_weapon("knife") or not Game.build("weapon_shop", 0, 0) or not Game.buy_weapon("knife"):
 		print("STAGE4 FAIL: buy knife refused")
 		fails += 1
 	if int(Game.warehouse.get("knife", 0)) != 1:
@@ -259,6 +243,7 @@ func selftest_stage5() -> int:
 	Game.star = 5
 	Game.money = 10000
 	Game.build("underground_clinic", 18, 0)
+	Game.research_done.append("cyberware_tech")
 	Game.build("cyberware_shop", 18, 2)
 	var r = Game.residents[0]
 	if ConfigDB.cyberware_list.size() != 6 or not Game.buy_implant("memory_boost") or not Game.install_implant(r.id, "memory_boost"):
@@ -305,6 +290,7 @@ func selftest_stage8() -> int:
 		fails += 1
 	Game.star = 3
 	Game.add_money(10000)
+	Game.research_done.append("corp_encryption")
 	# 赛博秋叶原：面馆(10,12) + 二手义体摊(12,12) + 全息影院(14,12) 贴邻成链。
 	if not Game.build("neon_noodle", 10, 12) or not Game.build("used_cyber_stall", 12, 12) or not Game.build("holo_theater", 14, 12):
 		print("STAGE8 FAIL: build akihabara")
@@ -422,29 +408,26 @@ func selftest_stage9() -> int:
 		print("STAGE9 FAIL: %d 项失败" % fails)
 	return fails
 
-## 自动化自检（阶段 10）：星级 6-10 门槛/人数上限/开局城镇/满级与精通/存档。
 func selftest_stage10() -> int:
 	var fails := 0
-	if Game.STAR_REQS.size() != 9 or Game.MAX_STAR != 10 or Game.STAR_TITLES.size() != 11:
-		print("STAGE10 FAIL: star table size")
+	Game.new_game()
+	for i in range(1, 6):
+		Game.star = i
+		if Game.resident_cap() != [0,12,16,20,24,24][i] or Game.land_cap() != Vector2i(20,15) + Vector2i(4,3) * mini(3, i-1):
+			print("STAGE10 FAIL: limits ", i)
+			fails += 1
+	Game.money = 100000
+	for i in 5:
+		Game.build("luxury_apartment", 2*i, 0)
+	Game._spawn_residents(50)
+	if Game.resident_cap() != 40 or Game.residents.size() != 40:
+		print("STAGE10 FAIL: apartment ceiling")
 		fails += 1
-	Game.star = 1
-	if Game.resident_cap() != 8:
-		print("STAGE10 FAIL: cap star1=%d" % Game.resident_cap())
-		fails += 1
-	Game.star = 2
-	if Game.resident_cap() != 18:
-		print("STAGE10 FAIL: cap star2=%d" % Game.resident_cap())
-		fails += 1
-	Game.star = 10
-	if Game.resident_cap() != 98:
-		print("STAGE10 FAIL: cap star10=%d" % Game.resident_cap())
-		fails += 1
-	Game.star = 1
-	var pop_before := Game.residents.size()
-	Game._spawn_residents(5)
-	if Game.residents.size() != pop_before:
-		print("STAGE10 FAIL: spawn over cap")
+	Game.remove_bid(Game.buildings[0].bid)
+	Game.remove_bid(Game.buildings[0].bid)
+	Game._spawn_residents(1)
+	if Game.resident_cap() != 36 or Game.residents.size() != 40:
+		print("STAGE10 FAIL: removal should only block immigration")
 		fails += 1
 	Game.new_game()
 	if Game.buildings.size() != 0 or Game.money != 5000 or Game.residents.size() != 8:
@@ -463,18 +446,13 @@ func selftest_stage10() -> int:
 		fails += 1
 	var r = Game.residents[0]
 	r.level = 10
-	if Game.highest_resident_level() != 10 or not Game._meets_req({"resident_level": 10}) or Game._meets_req({"resident_level": 11}):
-		print("STAGE10 FAIL: resident level condition")
-		fails += 1
-	# t5 与存档。
-	Game.t5_gigs_done = 3
-	var state := Game.to_state()
-	Game.from_state(state)
-	if Game.t5_gigs_done != 3:
-		print("STAGE10 FAIL: t5 save/load")
+	Game.elite_gigs_done = 3
+	Game.consumer_income = 12345
+	if not Game.from_state(Game.to_state()) or Game.elite_gigs_done != 3 or Game.consumer_income != 12345:
+		print("STAGE10 FAIL: progress save/load")
 		fails += 1
 	if fails == 0:
-		print("STAGE10 PASS: 星级6-10/人数上限/开局城镇/等级条件/存档正常")
+		print("STAGE10 PASS: 五星土地/人口上限/开局城镇/进度存档正常")
 	else:
 		print("STAGE10 FAIL: %d 项失败" % fails)
 	return fails
@@ -497,37 +475,21 @@ func selftest_stage12() -> int:
 
 func selftest_buildings() -> int:
 	var fails := 0
-	# 把 12 栋临时标成实装（仅测试进程内），否则 can_build 锁 99 星。
-	var ids12 := ["smuggle_tunnel", "weapon_shop", "black_market", "underground_armory",
-		"corp_office", "underground_casino", "data_flower", "mox_hideout",
-		"trauma_team_hq", "afterlife_club", "arasaka_branch", "netwatch_hub"]
-	for fid in ids12:
-		ConfigDB.facilities[fid]["implemented"] = true
 	Game.new_game()
-	Game.star = 8
+	Game.star = 4
 	Game.add_money(100000)
-	# 武器店回退：三店都没建 → 纯星级解锁。
-	if not Game.can_buy_weapon("knife"):
-		print("BUILDINGS FAIL: weapon fallback")
+	if ConfigDB.catalog_entries().size() != 23 or Game.can_build("arasaka_branch", 14, 8):
+		print("BUILDINGS FAIL: catalog or landmark star")
 		fails += 1
-	# 街头主题大型区域（10 栋涂鸦墙连成一块），供传奇建筑解锁。
-	var graffiti_pos := [Vector2i(0, 8), Vector2i(2, 8), Vector2i(4, 8), Vector2i(6, 8), Vector2i(8, 8),
-		Vector2i(0, 10), Vector2i(2, 10), Vector2i(4, 10), Vector2i(6, 10), Vector2i(8, 10)]
-	for p in graffiti_pos:
-		if not Game.build("graffiti_wall", p.x, p.y):
-			print("BUILDINGS FAIL: graffiti region")
-			fails += 1
-	# 传奇：企业主题还没有大型区域 → 荒坂点不下去。
-	if Game.can_build("arasaka_branch", 14, 8):
-		print("BUILDINGS FAIL: legendary without large region")
+	if not Game.build("trauma_team_hq", 2, 2) or Game.can_build("trauma_team_hq", 14, 8):
+		print("BUILDINGS FAIL: landmark uniqueness")
 		fails += 1
-	# 走私通道：移速 +5%。
-	if not Game.build("smuggle_tunnel", 2, 2):
-		print("BUILDINGS FAIL: tunnel build")
+	var r = Game.residents[0]
+	Game._hurt_team([r.id], 1.0, 100, false)
+	if r.injured_until != Game.tick + 50 or not Game.build("afterlife_club", 6, 2) or not is_equal_approx(Game.fun_decay_scale(Vector2i.ZERO), 0.8):
+		print("BUILDINGS FAIL: landmark effects")
 		fails += 1
-	if absf(Game.resident_speed_bonus() - 0.05) > 0.001:
-		print("BUILDINGS FAIL: tunnel speed=%.2f" % Game.resident_speed_bonus())
-		fails += 1
+	Game.star = 5
 	# 企业办公室：固定收入。
 	if not Game.build("corp_office", 4, 2):
 		print("BUILDINGS FAIL: office build")
@@ -537,70 +499,11 @@ func selftest_buildings() -> int:
 	if Game.money <= m_before:
 		print("BUILDINGS FAIL: office income")
 		fails += 1
-	# 数据花丛：科技建筑 +5%。
-	if not Game.build("netrunner_den", 6, 2):
-		print("BUILDINGS FAIL: netrunner build")
-		fails += 1
-	var ni := Game.index_of_bid(Game.bid_at(Vector2i(6, 2)))
-	var est_before := Game.estimate_income(ni)
-	if not Game.build("data_flower", 8, 3):
-		print("BUILDINGS FAIL: flower build")
-		fails += 1
-	var est_after := Game.estimate_income(ni)
-	if absf(float(est_after) - float(est_before) * 1.05) > 1.0:
-		print("BUILDINGS FAIL: flower %d -> %d" % [est_before, est_after])
-		fails += 1
-	# 地下赌场：0.3–3 倍随机。
-	if not Game.build("underground_casino", 10, 2):
-		print("BUILDINGS FAIL: casino build")
-		fails += 1
-	var ci := Game.index_of_bid(Game.bid_at(Vector2i(10, 2)))
-	var est_c := Game.estimate_income(ci)
-	var got := Game.payout(Game.residents[0], ci)
-	if got < est_c * 0.3 - 1 or got > est_c * 3.0 + 1:
-		print("BUILDINGS FAIL: casino pay=%d est=%d" % [got, est_c])
-		fails += 1
-	# 莫克斯：街头大型区域已有 → 可建；需求下限 60；全图限 1 座。
-	if not Game.build("mox_hideout", 12, 8):
-		print("BUILDINGS FAIL: mox build")
-		fails += 1
-	if Game.can_build("mox_hideout", 14, 8):
-		print("BUILDINGS FAIL: legendary limit")
-		fails += 1
-	var r0 = Game.residents[0]
-	r0.needs["hunger"] = 50.0
-	r0._decay(Game)
-	if float(r0.needs["hunger"]) < 60.0:
-		print("BUILDINGS FAIL: mox floor")
-		fails += 1
-	# 创伤小队：每小时治伤。
-	_test_legend_building("trauma_team_hq", 16, 8)
-	r0.injured_until = Game.tick + 999
-	Game._trauma_tick()
-	if r0.injured(Game.tick):
-		print("BUILDINGS FAIL: trauma heal")
-		fails += 1
-	# 来生：招高手。
-	var pop_before := Game.residents.size()
-	Game._recruit_elite()
-	if Game.residents.size() != pop_before + 1:
-		print("BUILDINGS FAIL: afterlife recruit")
-		fails += 1
-	# 荒坂：企业收入 ×2。
 	var oi := Game.index_of_bid(Game.bid_at(Vector2i(4, 2)))
 	var corp_before := Game.estimate_income(oi)
-	_test_legend_building("arasaka_branch", 18, 8)
-	var corp_after := Game.estimate_income(oi)
-	if corp_after < corp_before * 2 - 1:
-		print("BUILDINGS FAIL: arasaka x2 %d -> %d" % [corp_before, corp_after])
+	if not Game.build("arasaka_branch", 18, 8) or absf(Game.estimate_income(oi) - corp_before * 1.3) > 1:
+		print("BUILDINGS FAIL: corporate multiplier")
 		fails += 1
-	# 网监：Boss 首次动手推迟 4 小时。
-	_test_legend_building("netwatch_hub", 18, 10)
-	Game._spawn_boss({"id": "berserk", "name": "狂战士", "kind": "smash", "power": 300, "pay": 1000, "rep": 40})
-	if int(Game.boss.get("attack_in", 0)) != Game.BOSS_GRACE_HOURS * Game.TICKS_PER_HOUR + 4 * Game.TICKS_PER_HOUR:
-		print("BUILDINGS FAIL: netwatch delay=%d" % int(Game.boss.get("attack_in", 0)))
-		fails += 1
-	Game.boss = {}
 	# 武器店三档门槛。
 	if not Game.build("weapon_shop", 14, 2):
 		print("BUILDINGS FAIL: weapon_shop build")
@@ -611,17 +514,11 @@ func selftest_buildings() -> int:
 	if not Game.build("black_market", 16, 2):
 		print("BUILDINGS FAIL: black_market build")
 		fails += 1
-	if not Game.can_buy_weapon("combat_shotgun") or Game.can_buy_weapon("smart_rifle"):
-		print("BUILDINGS FAIL: shop tier 2")
-		fails += 1
-	if not Game.build("underground_armory", 18, 2):
-		print("BUILDINGS FAIL: armory build")
-		fails += 1
-	if not Game.can_buy_weapon("smart_rifle"):
+	if not Game.can_buy_weapon("legendary_katana"):
 		print("BUILDINGS FAIL: shop tier 3")
 		fails += 1
 	if fails == 0:
-		print("BUILDINGS PASS: 12 栋效果 + 武器店三档门槛正常")
+		print("BUILDINGS PASS: 建筑目录、地标和商店门槛正常")
 	else:
 		print("BUILDINGS FAIL: %d 项失败" % fails)
 	return fails
@@ -851,7 +748,7 @@ func selftest_achievements() -> int:
 		print("STAGE_C FAIL: %d 项失败" % fails)
 	return fails
 
-## 自动化自检（城市扩张）：土地上限/征地/废墟产出/清理/价格递增/存档。
+## 自动化自检（城市扩张）：土地上限/征地/废墟产出/清理/同级定价/存档。
 func selftest_expand() -> int:
 	var fails := 0
 	Game.new_game()
@@ -886,8 +783,8 @@ func selftest_expand() -> int:
 	if not Game.ruins.has(Vector2i(20, 0)) or not Game.ruins.has(Vector2i(21, 14)):
 		print("STAGE_D FAIL: 新格子不是废墟")
 		fails += 1
-	if Game.expand_cost() <= cost:
-		print("STAGE_D FAIL: 征地价格没递增 %d -> %d" % [cost, Game.expand_cost()])
+	if Game.expand_cost() != cost:
+		print("STAGE_D FAIL: 同级价格变化 %d -> %d" % [cost, Game.expand_cost()])
 		fails += 1
 	# 清废墟 → 可建造格变多。
 	var free_before := int(Game.land_stats()["free"])
@@ -920,7 +817,7 @@ func selftest_expand() -> int:
 		print("STAGE_D FAIL: 存档往返 expansions=%d w=%d" % [Game.expansions, Game.unlocked_w])
 		fails += 1
 	if fails == 0:
-		print("STAGE_D PASS: 土地上限/征地/废墟产出/清理/价格递增/存档正常")
+		print("STAGE_D PASS: 土地上限/征地/废墟产出/清理/同级定价/存档正常")
 	else:
 		print("STAGE_D FAIL: %d 项失败" % fails)
 	return fails
@@ -942,13 +839,15 @@ func selftest_stage6() -> int:
 		fails += 1
 	Game.star = 3
 	Game.add_money(5000)
+	if Game.can_build("secret_server", 0, 12) or not Game.build("hack_bench", 18, 6) or not Game.start_research("neural_protocol"):
+		print("STAGE6 FAIL: bench dependency")
+		fails += 1
+	for i in 12 * Game.TICKS_PER_HOUR:
+		Game._tick_research()
 	if not Game.build("secret_server", 0, 12):
 		print("STAGE6 FAIL: build secret_server")
 		fails += 1
-	if not Game.build("hack_bench", 18, 6):
-		print("STAGE6 FAIL: build hack_bench")
-		fails += 1
-	if Game.research_slots() != 1 or absf(Game.research_speed_mult() - 0.8) > 0.001:
+	if Game.research_slots() != 1 or absf(Game.research_speed_mult() - 1.2) > 0.001:
 		print("STAGE6 FAIL: slots=%d speed=%.2f" % [Game.research_slots(), Game.research_speed_mult()])
 		fails += 1
 	var junk_before := Game.junk
@@ -972,8 +871,8 @@ func selftest_stage6() -> int:
 	if not Game.research_done.has("underground_engineering") or Game.research.has("underground_engineering"):
 		print("STAGE6 FAIL: research not completed")
 		fails += 1
-	if Game.building_star_req("holo_theater") != 2:
-		print("STAGE6 FAIL: early unlock req=%d (want 2)" % Game.building_star_req("holo_theater"))
+	if Game.building_star_req("holo_theater") != 3 or not Game.can_build("holo_theater", 14, 12):
+		print("STAGE6 FAIL: unlock req=%d (want 3)" % Game.building_star_req("holo_theater"))
 		fails += 1
 	var state := Game.to_state()
 	Game.from_state(state)
@@ -981,7 +880,7 @@ func selftest_stage6() -> int:
 		print("STAGE6 FAIL: save/load roundtrip")
 		fails += 1
 	if fails == 0:
-		print("STAGE6 PASS: 研究槽/前置/加速/提前解锁 + 工作台出售废品/存档正常")
+		print("STAGE6 PASS: 研究槽/前置/加速/研究解锁 + 工作台出售废品/存档正常")
 	else:
 		print("STAGE6 FAIL: %d 项失败" % fails)
 	return fails

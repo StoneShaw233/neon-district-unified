@@ -55,7 +55,7 @@
     "id": "synth_lab",
     "name": "合成药坊",
     "en": "Synth Lab",
-    "implemented": true,
+    "implemented": false,
     "theme": "underground",
     "size": 2,
     "cost": 550,
@@ -78,10 +78,10 @@
     "cost": 800,
     "income": 15,
     "max_level": 3,
-    "star": 3,
+    "star": 2,
     "tag": "tech",
     "satisfy": {},
-    "desc": "研究解锁条件"
+    "desc": "研究速度 +20%，同类不叠加"
   },
   {
     "id": "smuggle_tunnel",
@@ -96,7 +96,7 @@
     "tag": "transit",
     "satisfy": {},
     "desc": "加快居民通行",
-    "implemented": true
+    "implemented": false
   },
   {
     "id": "neon_noodle",
@@ -206,7 +206,7 @@
     "id": "street_arena",
     "name": "街头擂台",
     "en": "Street Arena",
-    "implemented": true,
+    "implemented": false,
     "theme": "street",
     "size": 2,
     "cost": 600,
@@ -238,7 +238,7 @@
     "id": "fight_cage",
     "name": "格斗笼",
     "en": "Fight Cage",
-    "implemented": true,
+    "implemented": false,
     "theme": "gang",
     "size": 2,
     "cost": 400,
@@ -288,11 +288,11 @@
     "cost": 1500,
     "income": 25,
     "max_level": 3,
-    "star": 6,
+    "star": 5,
     "tag": "shop",
     "satisfy": {},
     "desc": "传奇武器交易",
-    "implemented": true
+    "implemented": false
   },
   {
     "id": "data_broker",
@@ -328,7 +328,7 @@
     "id": "premium_clinic",
     "name": "高端诊所",
     "en": "Premium Clinic",
-    "implemented": true,
+    "implemented": false,
     "theme": "corporate",
     "size": 2,
     "cost": 1200,
@@ -351,7 +351,7 @@
     "cost": 1000,
     "income": 20,
     "max_level": 3,
-    "star": 5,
+    "star": 4,
     "tag": "cyber",
     "satisfy": {},
     "desc": "购买进阶义体，居民详情可免费安装"
@@ -360,13 +360,13 @@
     "id": "research_lab",
     "name": "研究实验室",
     "en": "Research Lab",
-    "implemented": true,
+    "implemented": false,
     "theme": "corporate",
     "size": 2,
     "cost": 1500,
     "income": 30,
     "max_level": 3,
-    "star": 6,
+    "star": 5,
     "tag": "tech",
     "satisfy": {},
     "desc": "解锁新设施科技"
@@ -384,7 +384,7 @@
     "star": 2,
     "tag": "tech",
     "satisfy": {},
-    "desc": "出售赛博废品获得资金；研究解锁流程将在步骤 2 统一"
+    "desc": "提供一个研究槽，可出售废品"
   },
   {
     "id": "neon_dance_club",
@@ -433,7 +433,7 @@
     "star": 4,
     "tag": "rest",
     "satisfy": {},
-    "desc": "居民有地方住，需求衰减 -12%"
+    "desc": "人口上限 +4，最多四栋生效"
   },
   {
     "id": "underground_casino",
@@ -444,13 +444,13 @@
     "cost": 2000,
     "income": 35,
     "max_level": 3,
-    "star": 6,
+    "star": 5,
     "tag": "fun",
     "satisfy": {
       "fun": 1.5
     },
     "desc": "极高收入高风险",
-    "implemented": true
+    "implemented": false
   },
   {
     "id": "neon_mushroom",
@@ -510,7 +510,7 @@
     "tag": "deco",
     "satisfy": {},
     "desc": "周边黑客设施效率 +5%",
-    "implemented": true
+    "implemented": false
   },
   {
     "id": "mox_hideout",
@@ -521,12 +521,12 @@
     "cost": 0,
     "income": 40,
     "max_level": 1,
-    "star": 6,
+    "star": 5,
     "tag": "legendary",
     "legendary": true,
     "satisfy": {},
     "desc": "居民满意度永不降低",
-    "implemented": true
+    "implemented": false
   },
   {
     "id": "trauma_team_hq",
@@ -534,14 +534,14 @@
     "en": "Trauma Team HQ",
     "theme": "underground",
     "size": 2,
-    "cost": 0,
+    "cost": 3000,
     "income": 45,
     "max_level": 1,
-    "star": 7,
+    "star": 4,
     "tag": "legendary",
     "legendary": true,
     "satisfy": {},
-    "desc": "居民受伤自动治疗",
+    "desc": "受伤恢复时间减半",
     "implemented": true
   },
   {
@@ -550,14 +550,14 @@
     "en": "Afterlife Club",
     "theme": "neon",
     "size": 2,
-    "cost": 0,
+    "cost": 3000,
     "income": 50,
     "max_level": 1,
-    "star": 7,
+    "star": 4,
     "tag": "legendary",
     "legendary": true,
     "satisfy": {},
-    "desc": "传奇居民招募概率 +10%",
+    "desc": "全街娱乐需求衰减降低 20%",
     "implemented": true
   },
   {
@@ -566,14 +566,14 @@
     "en": "Arasaka Branch",
     "theme": "corporate",
     "size": 2,
-    "cost": 0,
+    "cost": 5000,
     "income": 60,
     "max_level": 1,
-    "star": 8,
+    "star": 5,
     "tag": "legendary",
     "legendary": true,
     "satisfy": {},
-    "desc": "所有企业建筑收入 ×2",
+    "desc": "企业主题消费收入提高 30%",
     "implemented": true
   },
   {
@@ -585,11 +585,11 @@
     "cost": 0,
     "income": 55,
     "max_level": 1,
-    "star": 8,
+    "star": 5,
     "tag": "legendary",
     "legendary": true,
     "satisfy": {},
     "desc": "Boss 预警时间 +4h",
-    "implemented": true
+    "implemented": false
   }
 ]

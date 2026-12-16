@@ -2,8 +2,8 @@ extends RefCounted
 ## 单存档位：先写临时文件再替换；损坏时自动读取有效备份。
 
 const PATH := "user://saves/slot1.json"
-const CURRENT_VERSION := 3
-const RULES := "simplified-v1"
+const CURRENT_VERSION := 4
+const RULES := "five-star-v1"
 static var last_error := ""
 
 
@@ -174,7 +174,7 @@ static func migrate(raw: Dictionary) -> Dictionary:
 
 ## 所有加载路径先验证嵌套数据和引用，验证失败时不碰当前 Game。
 static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -> bool:
-	for key in ["history_start_day", "opening_cash", "rep", "tick", "gigs_done", "bosses_killed", "next_rid", "next_bid", "next_gig_uid", "junk", "lifetime_income", "buildings_moved", "expansions", "event_until", "broke_days", "low_sat_day", "ruins_cleared", "implants_installed", "t5_gigs_done"]:
+	for key in ["history_start_day", "opening_cash", "rep", "tick", "gigs_done", "bosses_killed", "next_rid", "next_bid", "next_gig_uid", "junk", "lifetime_income", "buildings_moved", "expansions", "event_until", "broke_days", "low_sat_day", "ruins_cleared", "implants_installed", "elite_gigs_done", "consumer_income"]:
 		if raw.has(key) and not _integer(raw[key]):
 			return false
 	for key in ["event_kind", "event_name", "rng_seed", "rng_state"]:
@@ -185,7 +185,7 @@ static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -
 	for key in ["intro_boss"]:
 		if raw.has(key) and not raw[key] is bool:
 			return false
-	for spec in [["star", 1, 10], ["speed", 0, 3], ["unlocked_w", 20, 50], ["unlocked_h", 15, 40]]:
+	for spec in [["star", 1, 5], ["speed", 0, 3], ["unlocked_w", 20, 32], ["unlocked_h", 15, 24]]:
 		if raw.has(spec[0]) and not _integer(raw[spec[0]], spec[1], spec[2]):
 			return false
 	for key in ["warehouse"]:
@@ -252,7 +252,7 @@ static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -
 			return false
 		if not _integer(rec.get("left")) or not _integer(rec.get("total"), 1) or int(rec["left"]) > int(rec["total"]):
 			return false
-		if not _valid_team(rec.get("rids"), rids, assigned, 2):
+		if rec.get("rids") != []:
 			return false
 	for id in raw.get("research_done", []):
 		if not ConfigDB.research_lines.has(id) or raw.get("research", {}).has(id):
@@ -304,7 +304,9 @@ static func _valid_gig(gig: Variant) -> bool:
 	for key in ["uid", "need", "pay", "rep", "hours"]:
 		if not _number(gig.get(key)):
 			return false
-	for key in ["name", "type", "power"]:
+	if not _integer(gig.get("star"), 1, 4) or int(gig.star) not in [1, 3, 4]:
+		return false
+	for key in ["id", "name", "type", "power"]:
 		if not gig.get(key) is String:
 			return false
 	return true
@@ -317,7 +319,7 @@ static func _legacy_version(path: String) -> int:
 	if parser.parse(FileAccess.get_file_as_string(path)) != OK or not parser.data is Dictionary:
 		return 0
 	var version = parser.data.get("v", 1)
-	return int(version) if _integer(version, 1, 2) else 0
+	return int(version) if _integer(version, 1, CURRENT_VERSION - 1) else 0
 
 static func legacy_message(path: String = "") -> String:
 	if path.is_empty():

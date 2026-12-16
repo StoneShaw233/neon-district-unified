@@ -18,10 +18,11 @@ func _fresh() -> void:
 	Game.at_menu = false
 	Game.set_speed(0)
 	Game.money = 100000
-	Game.star = 10
+	Game.star = Game.MAX_STAR
 
 func run(main) -> int:
 	_check_p0(main.hud)
+	_check_p1(main.hud)
 	_fresh()
 	var baseline: Dictionary = Game.to_state()
 	for edit in [
@@ -224,6 +225,56 @@ func run(main) -> int:
 	print("ENGINEERING TOTAL: %d checks, %d failures" % [checks, failures])
 	return failures
 
+func _check_p1(hud) -> void:
+	_fresh()
+	Game.star = 1
+	Game.gigs_done = 5
+	Game.add_rep(50000)
+	Game.add_money(200000)
+	Game.build("neon_noodle", 0, 0)
+	Game.build("neon_bar", 2, 0)
+	_expect(Game.star == 1 and Game.consumer_income == 0, "no promotion from reputation or unrelated cash")
+	Game.payout(Game.residents[0], 0)
+	_expect(Game.star == 2 and Game.building_lock("secret_server") != "", "first purchase promotes and research gate remains")
+	Game.threats_handled = 1
+	Game.build("used_cyber_stall", 4, 0)
+	_expect(Game.star == 3 and Game.bosses_killed == 0, "small region and handled threat suffice")
+	Game.build("weapon_shop", 0, 4)
+	Game.build("black_market", 2, 4)
+	Game.build("underground_clinic", 4, 4)
+	Game.residents[0].level = 5
+	Game.residents[1].level = 5
+	Game.consumer_income = 14999
+	Game._recalc_star()
+	_expect(Game.star == 3 and Game.star_progress().remaining.size() == 1, "consumer threshold exclusive of other earnings")
+	Game.payout(Game.residents[0], 0)
+	_expect(Game.star == 4 and Game.gig_board.any(func(g): return g.star == 4), "full board makes room for elite")
+	for i in 3:
+		Game.build("neon_noodle", 6 + 2*i, 0)
+	for i in 6:
+		Game.build("neon_bar", i*2, 8)
+	Game.build("neon_mushroom", 19, 14)
+	_expect(Game._goal_values().large == 1 and Game._goal_values().shops == 15, "same theme counted once and plants excluded")
+	for i in 4:
+		Game.build("underground_clinic", 6 + 2*i, 4)
+	Game.build("trauma_team_hq", 14, 4)
+	Game.elite_gigs_done = 2
+	for r in Game.residents:
+		for k in r.needs:
+			r.needs[k] = 75.0
+	Game._recalc_star()
+	_expect(Game.star == 4 and Game.star_progress().remaining.size() == 1, "two elites cannot finish")
+	while hud._news.visible:
+		hud._dismiss_news()
+	Game.elite_gigs_done = 3
+	Game._recalc_star()
+	_expect(Game.star == 5 and hud._news_title.text == "传奇街区落成", "finale with exact targets")
+	hud._dismiss_news()
+	var completed := Game.to_state()
+	_expect(Game.from_state(completed), "five star save reload")
+	Game._recalc_star()
+	_expect(Game.star == 5 and not hud._news.visible and Game.star_progress().ratio == 1.0, "celebration only once")
+
 func _check_p0(hud) -> void:
 	_fresh()
 	Game.star = 1
@@ -233,7 +284,12 @@ func _check_p0(hud) -> void:
 		Game._try_random_boss()
 	Game._try_intro_boss()
 	_expect(Game.boss.is_empty(), "no threat before first successful gig")
-	Game.gigs_done = 2
+	Game.build("neon_bar", 4, 2)
+	Game.build("graffiti_wall", 6, 2)
+	Game.payout(Game.residents[0], 0)
+	Game.gigs_done = 5
+	Game._recalc_star()
+	hud._dismiss_news()
 	Game._try_intro_boss()
 	_expect(Game.boss.get("intro", false) and Game.has_modal_pause(), "first threat pauses for tutorial")
 	hud._dismiss_intro()
@@ -242,7 +298,7 @@ func _check_p0(hud) -> void:
 	var cash := Game.money
 	for i in Game.BOSS_INTRO_GRACE_HOURS * Game.TICKS_PER_HOUR:
 		Game._tick_boss()
-	_expect(Game.boss.is_empty() and Game.is_hacked(Game.buildings[0]), "intro causes one temporary closure")
+	_expect(Game.boss.is_empty() and Game.buildings.any(func(b): return Game.is_hacked(b)), "intro causes one temporary closure")
 	_expect(Game.money == cash and Game.bosses_killed == 0 and Game.threats_handled == 1 and Game.star == 3, "loss advances progress without victory rewards")
 	_expect(Game.from_state(Game.to_state()) and Game.threats_handled == 1, "handled count persists")
 	Game.tick += Game.BOSS_INTERVAL - 1

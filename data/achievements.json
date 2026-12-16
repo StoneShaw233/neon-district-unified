@@ -7,8 +7,8 @@
     { "id": "combo_all", "name": "相性大师", "desc": "发现全部 5 组相性", "check": "combos", "n": 5, "money": 3000, "rep": 150 },
     { "id": "boss_5", "name": "赛博克星", "desc": "讨伐 5 只赛博精神病", "check": "bosses", "n": 5, "money": 1500, "rep": 60 },
     { "id": "legend_3", "name": "传奇收藏家", "desc": "建成 3 栋传奇建筑", "check": "legends", "n": 3, "money": 2500, "rep": 120 },
-    { "id": "pop_50", "name": "人潮涌动", "desc": "街区人口达到 50", "check": "residents", "n": 50, "money": 2000, "rep": 100 },
-    { "id": "star_10", "name": "来生之主", "desc": "升到 10 星", "check": "star", "n": 10, "money": 5000, "rep": 300 },
+    { "id": "pop_40", "name": "人潮涌动", "desc": "街区人口达到 40", "check": "residents", "n": 40, "money": 2000, "rep": 100 },
+    { "id": "star_5", "name": "传奇街区", "desc": "升到 5 星", "check": "star", "n": 5, "money": 5000, "rep": 300 },
     { "id": "research_all", "name": "研究先锋", "desc": "完成全部 4 条研究线", "check": "research", "n": 4, "money": 2000, "rep": 100 },
     { "id": "cyber_5", "name": "义体改造", "desc": "累计安装 5 件义体", "check": "implants", "n": 5, "money": 800, "rep": 40 },
     { "id": "gig_60", "name": "委托达人", "desc": "完成 60 条委托", "check": "gigs", "n": 60, "money": 3000, "rep": 150 },
@@ -16,6 +16,6 @@
     { "id": "maxed_10", "name": "满级街区", "desc": "10 栋设施升到满级", "check": "maxed", "n": 10, "money": 3000, "rep": 150 },
     { "id": "ruins_50", "name": "旧城改造", "desc": "清理 50 格废墟", "check": "ruins", "n": 50, "money": 1500, "rep": 60 },
     { "id": "land_5", "name": "地产大亨", "desc": "征地扩张 5 次", "check": "expansions", "n": 5, "money": 2000, "rep": 100 },
-    { "id": "land_12", "name": "城市建筑师", "desc": "征地扩张 12 次", "check": "expansions", "n": 12, "money": 5000, "rep": 250 }
+    { "id": "land_11", "name": "城市建筑师", "desc": "征地扩张 11 次", "check": "expansions", "n": 11, "money": 5000, "rep": 250 }
   ]
 }

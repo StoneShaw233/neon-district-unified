@@ -39,7 +39,7 @@ func run(main) -> int:
 	_expect(hud._tab == "cyber" and not hud._more.visible, "secondary page remains reachable")
 	hud._close_drawer(false)
 	Game.money = 100000
-	Game.star = 10
+	Game.star = Game.MAX_STAR
 	Game.build("neon_noodle", 2, 2)
 	var building: Dictionary = Game.buildings[0]
 	main.world.selected_bid = int(building["bid"])

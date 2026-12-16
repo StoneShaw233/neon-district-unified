@@ -3,27 +3,52 @@ extends RefCounted
 const MissionRecord = preload("res://scripts/sim/mission_record.gd")
 
 static func _fill_gigs(game: Node, target: int) -> void:
-	var pool: Array = []
+	var pool := []
+	var present := {}
+	var tiers := {}
+	for gig in game.gig_board:
+		present[gig.id] = true
+		tiers[int(gig.star)] = true
 	for g in ConfigDB.gig_templates:
-		if game.star >= int(g.get("star", 1)):
+		if game.star >= int(g.star) and not present.has(g.id):
 			pool.append(g)
-	# guard 要随目标容量放大：5 星时板子有 7 格，随机撞重复的次数也更多。
-	var guard = 0
-	var guard_max = 24 + target * 8
-	while game.gig_board.size() < target and guard < guard_max:
-		guard += 1
-		if pool.is_empty():
-			return
-		var src: Dictionary = pool[game.rng.randi_range(0, pool.size() - 1)]
-		var dup = false
-		for g in game.gig_board:
-			if String(g["id"]) == String(src["id"]):
-				dup = true
+	while game.gig_board.size() < target and not pool.is_empty():
+		var preferred := 0
+		if game.star >= 4 and not tiers.has(4):
+			preferred = 4
+		elif not present.has("courier_chip"):
+			preferred = 1
+		elif game.star >= 3 and not tiers.has(3):
+			preferred = 3
+		var choices := []
+		for g in pool:
+			if preferred == 1 and g.id == "courier_chip":
+				choices = [g]
 				break
-		if dup and pool.size() > game.gig_board.size():
-			continue
-		var copy: Dictionary = src.duplicate(true)
-		copy["uid"] = game._next_gig_uid
+			if preferred == 0 or int(g.star) == preferred:
+				choices.append(g)
+		if preferred == 4:
+			var accessible := []
+			for candidate in choices:
+				var power := 0
+				var strengths := []
+				for resident in game.residents:
+					strengths.append(game.battle_power(resident, candidate.power))
+				strengths.sort()
+				for i in mini(strengths.size(), game.MAX_SQUAD):
+					power += strengths[-1-i]
+				if power >= candidate.need:
+					accessible.append(candidate)
+			if not accessible.is_empty():
+				choices = accessible
+		if choices.is_empty():
+			choices = pool
+		var src: Dictionary = choices[game.rng.randi_range(0, choices.size() - 1)]
+		pool.erase(src)
+		present[src.id] = true
+		tiers[int(src.star)] = true
+		var copy := src.duplicate(true)
+		copy.uid = game._next_gig_uid
 		game._next_gig_uid += 1
 		game.gig_board.append(copy)
 
@@ -182,16 +207,16 @@ static func _resolve_gig(game: Node, rids: Array, gig: Dictionary) -> void:
 	var ratio: float = result.ratio
 	var outcome: String = result.grade
 	if ratio >= 1.5:
-		game._grant_team_xp(rids, 30)
+		game._grant_team_xp(rids, 75)
 		game.gigs_done += 1
-		if int(gig.get("star", 0)) >= 5:
-			game.t5_gigs_done += 1
+		if int(gig.get("star", 0)) == 4:
+			game.elite_gigs_done += 1
 		game._award_junk(1)
 	elif ratio >= 1.0:
-		game._grant_team_xp(rids, 20)
+		game._grant_team_xp(rids, 60)
 		game.gigs_done += 1
-		if int(gig.get("star", 0)) >= 5:
-			game.t5_gigs_done += 1
+		if int(gig.get("star", 0)) == 4:
+			game.elite_gigs_done += 1
 		game._award_junk(1)
 	elif ratio >= 0.5:
 		game._hurt_team(rids, 0.25, 140)
@@ -209,7 +234,7 @@ static func _hurt_team(game: Node, rids: Array, chance: float, ticks: int, with_
 	for rid in rids:
 		var r = game.resident_by_id(int(rid))
 		if r != null and game.rng.randf() < chance * (0.7 if with_job_passive and r.has_passive("resilient") else 1.0):
-			r.injured_until = game.tick + ticks
+			r.injured_until = game.tick + (ceili(ticks * 0.5) if game._has_fid("trauma_team_hq") else ticks)
 
 # ---------------------------------------------------------------- 讨伐派遣
 static func dispatch_boss(game: Node, rids: Array) -> bool:

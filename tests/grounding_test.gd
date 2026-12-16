@@ -15,7 +15,7 @@ func run(main) -> int:
 	Game.at_menu = false
 	Game.set_speed(0)
 	Game.money = 100000
-	Game.star = 10
+	Game.star = Game.MAX_STAR
 	var view = main.world
 	var enabled: bool = view.grounding_enabled
 	view.set_grounding_enabled(true)

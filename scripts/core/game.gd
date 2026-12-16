@@ -14,8 +14,8 @@ var _graph_revision := -1
 const GW := 20
 const GH := 15
 ## 逻辑网格上限（阶段 9）：开局区 20×15，随星级向东/向南扩张。
-const MAX_GW := 50
-const MAX_GH := 40
+const MAX_GW := 32
+const MAX_GH := 24
 ## 废墟清理与铺路费用（阶段 9）。
 const RUIN_CLEAR_COST := 200
 const ROAD_COST := 50
@@ -35,18 +35,17 @@ const BOSS_INTERVAL := 3 * TICKS_PER_DAY
 
 const PERIOD_NAMES: PackedStringArray = ["夜晚", "早晨", "下午", "傍晚"]
 const PERIOD_ICONS: PackedStringArray = ["🌙", "🌅", "☀️", "🌆"]
-const STAR_TITLES: PackedStringArray = [
-	"", "街头混混", "地头蛇", "街区名人", "夜城掌门", "传说人物",
-	"街头传奇", "企业合伙人", "地下之王", "夜之城传说", "来生之主",
-]
-const MAX_STAR := 10
+const STAR_TITLES: PackedStringArray = ["", "起步街区", "有人气的街", "热闹街区", "霓虹中心", "传奇街区"]
+const LAND_LIMITS := [Vector2i.ZERO, Vector2i(20, 15), Vector2i(24, 18), Vector2i(28, 21), Vector2i(32, 24), Vector2i(32, 24)]
+const POPULATION := [0, 12, 16, 20, 24, 24]
+const LAND_PRICES := [0, 0, 1200, 1600, 2000, 2000]
+const MAX_STAR := 5
 
 ## 精简养成：六职业、Lv10 上限；三星开放付费转职。
 const MAX_RESIDENT_LEVEL := 10
 const JOB_CHANGE_STAR := 3
 const JOB_CHANGE_COST := 1500
 const JUNK_SELL_PRICE := 50
-const RESEARCH_RESIDENT_SPEED := 0.15
 const RESEARCH_SERVER_SPEED := 0.2
 ## 压力与后果（阶段 A）：连续不满 3 天搬走；破产每天扣声望、第 3 天抵押建筑；
 ## 每 4 天检查一次口碑迁入（满意度 ≥60 且声望 ≥300）。
@@ -58,7 +57,7 @@ const IMMIGRATION_REP := 300
 ## 城市扩张系统（阶段 D）：地价 + 城区投资。
 ## 地价：基础 100，道路 +8、建筑 +5~+11、装饰再 +6、废墟 -12（半径 2 递减），钳制 20~240。
 ## 地价倍率：0.85 ~ 1.35，直接乘进建筑收入 → 后期布局有优化空间。
-## 城区：16×12 格一块，最大地图 4×4 = 16 个城区；投资 1 级 → 区内收入 +6%、需求衰减 -4%，最高 3 级。
+## 城区：16×12 格一块，最大地图 2×2 = 4 个城区；投资 1 级 → 区内收入 +6%、需求衰减 -4%，最高 3 级。
 const LAND_BASE := 100
 const LAND_MIN := 20
 const LAND_MAX := 240
@@ -75,52 +74,22 @@ const DISTRICT_DECAY_PER_LEVEL := 0.04
 const NEED_TEXT := {"hunger": "饿坏了", "fun": "闷得慌", "health": "要看病"}
 const NEED_FAC_TEXT := {"hunger": "街上没吃的", "fun": "没地方玩", "health": "缺诊所"}
 
-## 升星门槛。按星级升序，每项列出需要达成的条件与对玩家的说明。
-## 加新星级只改这张表，_recalc_star() 和 next_goal() 都从这里派生。
-const STAR_REQS: Array = [
-	{
-		"star": 2, "gigs": 1, "bosses": 0, "rep": 0, "buildings": 0,
-		"text": "成功完成 1 次委托（部分成功不算）",
-	},
-	{
-		"star": 3, "gigs": 2, "handled": 1, "rep": 0, "buildings": 0,
-		"text": "累计成功委托 2 次，并处理 1 次威胁",
-	},
-	{
-		"star": 4, "gigs": 25, "bosses": 5, "rep": 1500, "buildings": 10,
-		"text": "完成 25 次委托 · 讨伐 5 次 · 声望 1500 · 街区 10 栋",
-	},
-	{
-		"star": 5, "gigs": 60, "bosses": 12, "rep": 4500, "buildings": 14,
-		"text": "完成 60 次委托 · 讨伐 12 次 · 声望 4500 · 街区 14 栋",
-	},
-	# 6–8 星沿用次数/声望/建筑条件，避免把已经能打到的 5 星突然改严。
-	{
-		"star": 6, "gigs": 90, "bosses": 18, "rep": 7000, "buildings": 18,
-		"text": "完成 90 次委托 · 讨伐 18 次 · 声望 7000 · 街区 18 栋",
-	},
-	{
-		"star": 7, "gigs": 130, "bosses": 26, "rep": 11000, "buildings": 22,
-		"text": "完成 130 次委托 · 讨伐 26 次 · 声望 11000 · 街区 22 栋",
-	},
-	{
-		"star": 8, "gigs": 180, "bosses": 36, "rep": 16000, "buildings": 26,
-		"text": "完成 180 次委托 · 讨伐 36 次 · 声望 16000 · 街区 26 栋",
-	},
-	{
-		"star": 9, "gigs": 240, "bosses": 50, "rep": 22000, "buildings": 30,
-		"t5": 1, "maxed": 1,
-		"text": "完成 240 次委托 · 讨伐 50 次 · 声望 22000 · 30 栋 · 完成过 T5 委托 · 一座设施满级",
-	},
-	{
-		"star": 10, "gigs": 320, "bosses": 70, "rep": 30000, "buildings": 34,
-		"resident_level": 10,
-		"text": "完成 320 次委托 · 讨伐 70 次 · 声望 30000 · 34 栋 · 培养一名 Lv10 居民",
-	},
+## 星级门槛由界面和模拟共用。
+## 只校验下一级，已达成的里程碑不会因搬迁或居民离开而失效。
+const STAR_REQS := [
+	{"star": 2, "goals": {"spent": 1, "combos": 1, "gigs": 1}},
+	{"star": 3, "goals": {"gigs": 5, "small": 1, "handled": 1}},
+	{"star": 4, "goals": {"combos": 3, "sales": 15000, "trained": 2}},
+	{"star": 5, "goals": {"shops": 20, "large": 2, "happy": 75, "elite": 3, "landmark": 1}},
 ]
+const GOAL_NAMES := {
+	"spent": "首次消费", "combos": "发现相性", "gigs": "成功委托",
+	"small": "同主题连通3栋", "handled": "处理威胁", "sales": "消费收入€",
+	"trained": "Lv5及以上居民", "shops": "商业建筑", "large": "不同主题各连通6栋",
+	"happy": "满意度", "elite": "成功精英委托", "landmark": "地标",
+}
 const REGION_TIERS: Array = [
-	{ "min": 10, "mult": 2.0, "name": "大型" },
-	{ "min": 6, "mult": 1.5, "name": "中型" },
+	{ "min": 6, "mult": 1.5, "name": "大型" },
 	{ "min": 3, "mult": 1.2, "name": "小型" },
 	{ "min": 0, "mult": 1.0, "name": "萌芽" },
 ]
@@ -190,18 +159,17 @@ var money: int = 5000
 var warehouse: Dictionary = {}
 ## 赛博垃圾（阶段 5）：赠礼消耗 1 个；阶段 6 的黑客工作台继续用。
 var junk: int = 0
-## 进行中的研究：id -> {"left": ticks, "total": ticks, "rids": [rid]}。
+## 研究不占用居民，rids 始终为空。
 var research: Dictionary = {}
-## 已完成的研究 id。完成后对应设施提前 1 星可建。
 var research_done: Array = []
-## 已解锁矩形（阶段 9）：开局 20×15，偶数星向东 +4、奇数星向北 +4，上限 50×40。
+## 已购买的土地，受当前星级限制。
 var unlocked_w: int = GW
 var unlocked_h: int = GH
 ## 废墟与道路（阶段 9）：cell -> true。废墟不可建不可走，€200/格清理；道路 €50/格。
 var ruins: Dictionary = {}
 var roads: Dictionary = {}
-## T5（5 星及以上）委托成功完成次数（阶段 10 的 9 星门槛）。
-var t5_gigs_done: int = 0
+var consumer_income := 0
+var elite_gigs_done: int = 0
 ## 居民意见气泡缓存（阶段 12）：rid -> 短句，每 15 tick 刷新，最多 4 条。
 var _complaints: Dictionary = {}
 ## 每种 Boss 是否已被首次讨伐过（阶段 12 报纸触发）。
@@ -269,11 +237,8 @@ func _ready() -> void:
 	at_menu = true
 	speed = 0
 
-## 委托板容量随星级增长：名气越大，找上门的活越多。
-## 高星玩家有 8 名居民能同时跑两队，固定 3 条会让他们闲着。
 func board_capacity() -> int:
-	var cap := 3 + (star - 1)
-	return cap
+	return 4
 
 ## 每天 24 小时，四个六小时时段。
 func day() -> int:
@@ -337,9 +302,7 @@ func _tick() -> void:
 		_refresh_complaints()
 		_check_tutorial()
 		_check_achievements()
-	# 创伤小队：每游戏小时治好伤员。
-	if tick % TICKS_PER_HOUR == 0:
-		_trauma_tick()
+		_recalc_star()
 	# 企业办公室：每 2 游戏小时一笔固定收入。
 	if tick % (2 * TICKS_PER_HOUR) == 0:
 		_office_income()
@@ -365,9 +328,6 @@ func _on_period() -> void:
 				EventBus.notice.emit("早晨，委托板上有新活")
 				EventBus.board_changed.emit()
 		_roll_event()
-		# 来生俱乐部：每天早晨有概率招一名高属性居民。
-		if _has_fid("afterlife_club") and rng.randf() < 0.6:
-			_recruit_elite()
 		if save_slot(true):
 			EventBus.notice.emit("已自动存档")
 	if p == 3:
@@ -386,37 +346,51 @@ func next_goal() -> String:
 	var req := _next_star_req()
 	if req.is_empty():
 		return "已是最高星 · 继续经营这条街"
-	return "升到 %d 星：%s（%s）" % [int(req["star"]), String(req["text"]), _req_progress(req)]
+	return "升到 %d 星 · %s" % [req.star, "、".join(star_progress().remaining)]
 
-## 下一级星级的门槛，已满级返回空字典。
 func _next_star_req() -> Dictionary:
-	for req: Dictionary in STAR_REQS:
-		if int(req["star"]) == star + 1:
-			return req
-	return {}
+	return STAR_REQS[star - 1] if star < MAX_STAR else {}
 
-## 把还差的项拼成进度文本，已达成的项不显示。
-func _req_progress(req: Dictionary) -> String:
-	var parts := PackedStringArray()
-	if gigs_done < int(req.get("gigs", 0)):
-		parts.append("成功委托 %d/%d" % [gigs_done, int(req["gigs"])])
-	if threats_handled < int(req.get("handled", 0)):
-		parts.append("处理威胁 %d/%d" % [threats_handled, int(req["handled"])])
-	if bosses_killed < int(req.get("bosses", 0)):
-		parts.append("讨伐 %d/%d" % [bosses_killed, int(req["bosses"])])
-	if rep < int(req.get("rep", 0)):
-		parts.append("声望 %d/%d" % [rep, int(req["rep"])])
-	if buildings.size() < int(req.get("buildings", 0)):
-		parts.append("建筑 %d/%d" % [buildings.size(), int(req["buildings"])])
-	if t5_gigs_done < int(req.get("t5", 0)):
-		parts.append("T5 委托 %d/%d" % [t5_gigs_done, int(req["t5"])])
-	if maxed_building_count() < int(req.get("maxed", 0)):
-		parts.append("满级设施 %d/%d" % [maxed_building_count(), int(req["maxed"])])
-	if highest_resident_level() < int(req.get("resident_level", 0)):
-		parts.append("居民等级 %d/%d" % [highest_resident_level(), int(req["resident_level"])])
-	if parts.is_empty():
-		return "条件已满足"
-	return "、".join(parts)
+func _goal_values() -> Dictionary:
+	var values := {"spent": int(consumer_income > 0), "combos": combos_found.size(),
+		"gigs": gigs_done, "handled": threats_handled, "sales": consumer_income,
+		"elite": elite_gigs_done, "trained": 0, "shops": 0, "small": 0, "landmark": 0}
+	if star == 3:
+		for r in residents:
+			if r.level >= 5:
+				values.trained += 1
+	if star == 2 or star == 4:
+		var themes := {}
+		for i in buildings.size():
+			var b: Dictionary = buildings[i]
+			if b.theme == "deco":
+				continue
+			values.shops += 1
+			if _is_legendary(b.fid):
+				values.landmark += 1
+			var size := int(region_tier_for(i).count)
+			if size >= 3:
+				values.small = 1
+			if size >= 6:
+				themes[b.theme] = true
+		values.large = themes.size()
+		values.happy = floori(_avg_satisfaction())
+	return values
+
+func star_progress() -> Dictionary:
+	var req := _next_star_req()
+	if req.is_empty():
+		return {"ratio": 1.0, "remaining": []}
+	var values := _goal_values()
+	var remaining := []
+	var ratio := 0.0
+	for key in req.goals:
+		var target := int(req.goals[key])
+		var current := int(values[key])
+		ratio += minf(1.0, float(current) / target)
+		if current < target:
+			remaining.append("%s %d/%d" % [GOAL_NAMES[key], current, target])
+	return {"ratio": ratio / req.goals.size(), "remaining": remaining}
 
 func star_title() -> String:
 	return STAR_TITLES[clampi(star, 1, MAX_STAR)]
@@ -441,7 +415,7 @@ func _setup_astar() -> void:
 func in_bounds(gx: int, gy: int) -> bool:
 	return gx >= 0 and gy >= 0 and gx < unlocked_w and gy < unlocked_h
 
-## 建造实际扣费。公司人被动让企业主题建筑便宜 20%。
+## 建造实际扣费。
 func facility_cost(f: Dictionary) -> int:
 	return int(f["cost"])
 
@@ -457,14 +431,10 @@ func placement_error(fid: String, gx: int, gy: int, moving_bid: int = -1) -> Str
 		var index := index_of_bid(moving_bid)
 		if index < 0 or String(buildings[index]["fid"]) != fid:
 			return "原建筑已不存在"
-	elif star < building_star_req(fid):
-		return "尚未解锁这栋建筑"
-	# 传奇建筑：全图限 1 座，且对应主题要有大型区域（≥10 栋连通）。
-	if moving_bid < 0 and _is_legendary(fid):
-		if _has_fid(fid):
-			return "同名传奇建筑只能建一座"
-		if not _theme_has_large_region(String(f["theme"])):
-			return "需要同主题大型区域（10 栋连通）"
+	else:
+		var reason := building_lock(fid)
+		if not reason.is_empty():
+			return reason
 	var s := int(f["size"])
 	if gx < 0 or gy < 0 or gx + s > unlocked_w or gy + s > unlocked_h:
 		return "超出已解锁地块"
@@ -518,6 +488,7 @@ func move_building(bid: int, gx: int, gy: int, rot: int = -1) -> bool:
 	_region_dirty = true
 	_scan_combos()
 	_check_tutorial()
+	_recalc_star()
 	EventBus.building_moved.emit(bid)
 	return true
 
@@ -542,7 +513,7 @@ func build(fid: String, gx: int, gy: int, rot: int = 0) -> bool:
 	_region_dirty = true
 	_scan_combos()
 	EventBus.building_placed.emit(buildings.size() - 1)
-	_recalc_star()   # 4 星起把街区规模算进门槛
+	_recalc_star()
 	return true
 
 func remove_bid(bid: int, refund: bool = true, leave_ruin: bool = false) -> void:
@@ -580,16 +551,8 @@ func _rebuild_walk_grid() -> void:
 
 # ---------------------------------------------------------------- 扩张/废墟/道路（阶段 9）
 
-## 当前星级对应的解锁矩形：开局 20×15，偶数星向东 +4 列、奇数星向北 +4 行。
 func _target_unlock() -> Vector2i:
-	var w := GW
-	var h := GH
-	for s in range(2, star + 1):
-		if s % 2 == 0:
-			w += 4
-		else:
-			h += 4
-	return Vector2i(mini(MAX_GW, w), mini(MAX_GH, h))
+	return LAND_LIMITS[star]
 
 ## 升星不再自动占地：只提示"可以征地了"，真正占地由玩家花钱扩张（expand_land）。
 func _update_unlock_rect() -> void:
@@ -597,7 +560,7 @@ func _update_unlock_rect() -> void:
 	if p.x <= _announced_pending.x and p.y <= _announced_pending.y:
 		return
 	_announced_pending = p
-	EventBus.notice.emit("声望提升：可征地 %d 列 / %d 行（在「扩张」页花钱征地）" % [p.x, p.y])
+	EventBus.notice.emit("升星后可征地 %d 列 / %d 行（在「扩张」页花钱征地）" % [p.x, p.y])
 
 func is_ruin(cell: Vector2i) -> bool:
 	return ruins.has(cell)
@@ -638,22 +601,10 @@ func road_speed_mult(cell: Vector2i) -> float:
 
 # ---------------------------------------------------------------- 未实装设施的效果（等图即上线）
 
-## 五栋传奇建筑（阶段 3 收尾）：全图各限 1 座，且对应主题要有大型区域（≥10 栋）。
-const LEGENDARY_FIDS: Array = [
-	"mox_hideout", "trauma_team_hq", "afterlife_club", "arasaka_branch", "netwatch_hub",
-]
+const LEGENDARY_FIDS := ["trauma_team_hq", "afterlife_club", "arasaka_branch"]
 
 func _is_legendary(fid: String) -> bool:
 	return LEGENDARY_FIDS.has(fid)
-
-## 主题的连通区域是否达到大型（≥10 栋）。
-func _theme_has_large_region(theme: String) -> bool:
-	for i in buildings.size():
-		if String(buildings[i]["theme"]) != theme:
-			continue
-		if int(region_tier_for(i)["count"]) >= 10:
-			return true
-	return false
 
 ## 走私通道：每栋 +5% 居民移速，封顶 +15%。
 func resident_speed_bonus() -> float:
@@ -676,44 +627,9 @@ func _office_income() -> void:
 			b["today_income"] += pay
 			b["income_acc"] = int(b.get("income_acc", 0)) + pay
 
-## 创伤小队总部：每游戏小时治好所有受伤居民。
-func _trauma_tick() -> void:
-	if not _has_fid("trauma_team_hq"):
-		return
-	var healed := 0
-	for r in residents:
-		if r.injured(tick):
-			r.injured_until = 0
-			healed += 1
-	if healed > 0:
-		EventBus.notice.emit("创伤小队治好了 %d 名居民" % healed)
-
-## 来生俱乐部：招一名属性更高的居民（+8 全属性）。
-func _recruit_elite() -> void:
-	if residents.size() >= resident_cap():
-		return
-	var before := residents.size()
-	_spawn_residents(1)
-	if residents.size() == before:
-		return
-	var r = residents[residents.size() - 1]
-	for k in r.stats.keys():
-		r.stats[k] = mini(100, int(r.stats[k]) + 8)
-	EventBus.notice.emit("「%s」在来生俱乐部招来了一名高手" % String(r.rname))
-
-## 武器购买渠道（阶段 4 收尾）：武器店卖 ★★ 及以下、黑市卖 ★★★、军火库卖更高。
-## 三店都未实装时回退为纯星级解锁（美术冻结期过渡，保证武器可买）。
 func weapon_shop_available(w: Dictionary) -> bool:
-	if not (_has_fid("weapon_shop") or _has_fid("black_market") or _has_fid("underground_armory")):
-		return true
-	var s := int(w["star"])
-	if s <= 2:
-		return _has_fid("weapon_shop")
-	if s == 3:
-		return _has_fid("black_market")
-	return _has_fid("underground_armory")
+	return _has_fid("weapon_shop") if int(w.star) <= 2 else _has_fid("black_market")
 
-## 自检辅助：绕过传奇区域规则直接插入一栋传奇建筑（仅 selftest_buildings 用）。
 func _facility_exists_for(need: String) -> bool:
 	for b in buildings:
 		var sat: Dictionary = b.get("satisfy", {})
@@ -1038,12 +954,11 @@ func _cell_near_footprint(cell: Vector2i, b: Dictionary, radius: int) -> bool:
 
 ## 赛博秋叶原激活时，组合周边居民的娱乐衰减减半（只算连通簇成员）。
 func fun_decay_scale(cell: Vector2i) -> float:
-	if not _combo_flags.has("akihabara"):
-		return 1.0
+	var scale := 0.8 if _has_fid("afterlife_club") else 1.0
 	for idx in _combo_members.get("akihabara", {}).keys():
 		if _cell_near_footprint(cell, buildings[idx], 3):
-			return 0.5
-	return 1.0
+			return scale * 0.5
+	return scale
 
 ## 法外狂徒激活时武器 -20%。
 func weapon_price(wid: String) -> int:
@@ -1146,7 +1061,8 @@ func to_state() -> Dictionary:
 		"research_done": research_done.duplicate(),
 		"unlocked_w": unlocked_w,
 		"unlocked_h": unlocked_h,
-		"t5_gigs_done": t5_gigs_done,
+		"elite_gigs_done": elite_gigs_done,
+		"consumer_income": consumer_income,
 		"broke_days": _broke_days,
 		"tutorial": _tutorial_done.duplicate(),
 		"lifetime_income": lifetime_income,
@@ -1205,7 +1121,8 @@ func from_state(data: Dictionary) -> bool:
 		research_done.append(String(dn))
 	unlocked_w = clampi(int(data.get("unlocked_w", GW)), GW, MAX_GW)
 	unlocked_h = clampi(int(data.get("unlocked_h", GH)), GH, MAX_GH)
-	t5_gigs_done = int(data.get("t5_gigs_done", 0))
+	consumer_income = int(data.get("consumer_income", 0))
+	elite_gigs_done = int(data.get("elite_gigs_done", 0))
 	_broke_days = int(data.get("broke_days", 0))
 	_tutorial_done.clear()
 	for gid in data.get("tutorial", {}).keys():
@@ -1293,7 +1210,8 @@ func _reset_play() -> void:
 	unlocked_h = GH
 	ruins.clear()
 	roads.clear()
-	t5_gigs_done = 0
+	consumer_income = 0
+	elite_gigs_done = 0
 	_complaints.clear()
 	boss_kinds_killed.clear()
 	money = 5000
@@ -1418,7 +1336,6 @@ func add_money(v: int) -> void:
 func add_rep(v: int) -> void:
 	rep = maxi(0, rep + v)
 	EventBus.rep_changed.emit(rep, star)
-	# 4 星起把声望也算进门槛，所以涨声望时要重新判定。
 	if v > 0:
 		_recalc_star()
 
@@ -1453,6 +1370,7 @@ func payout(r, idx: int) -> int:
 	if String(buildings[idx]["fid"]) == "underground_casino" and amount > 0:
 		amount = int(round(float(amount) * rng.randf_range(0.3, 3.0)))
 	if amount > 0:
+		consumer_income += amount
 		add_money(amount)
 	var b: Dictionary = buildings[idx]
 	b["today_visits"] += 1
@@ -1468,6 +1386,7 @@ func payout(r, idx: int) -> int:
 		EventBus.payout.emit(Vector2(int(b["gx"]) + int(b["size"]) * 0.5, int(b["gy"]) + int(b["size"]) * 0.5), amount)
 	if int(b["visits"]) % 12 == 0:
 		add_rep(apply_rep_mult(1, graffiti_rep_mult()))
+	_recalc_star()
 	return amount
 
 func _aura_mult(b: Dictionary) -> float:
@@ -1534,10 +1453,9 @@ func decay_scale() -> float:
 # ---------------------------------------------------------------- 居民
 
 func _spawn_residents(count: int) -> void:
-	# 人数上限（阶段 10）：min(100, 8 + (星级 - 1) × 10)。
 	count = mini(count, maxi(0, resident_cap() - residents.size()))
 	if count <= 0:
-		EventBus.notice.emit("街区人口到上限了，得先升星")
+		EventBus.notice.emit("人口已满，可升星或建豪华公寓（最多四栋生效）")
 		return
 	for i in count:
 		var r := Resident.new()
@@ -2005,10 +1923,7 @@ func _check_achievements() -> void:
 ## 星级决定"土地上限"，但不再自动占地：玩家要在「扩张」页花钱征地，
 ## 新征到的格子全是废墟，清完才能盖楼 —— 扩张的产出就是"可放置建筑物的格子变多"。
 const EXPAND_STEP := 2
-const EXPAND_COST_BASE := 1200
-const EXPAND_COST_GROWTH := 1.35
 
-## 土地上限（由星级决定：开局 20×15，偶数星 +4 列、奇数星 +4 行）。
 func land_cap() -> Vector2i:
 	return _target_unlock()
 
@@ -2017,9 +1932,8 @@ func pending_land() -> Vector2i:
 	var cap := _target_unlock()
 	return Vector2i(maxi(0, cap.x - unlocked_w), maxi(0, cap.y - unlocked_h))
 
-## 下一次征地价格（每征一次涨 35%）。
 func expand_cost() -> int:
-	return int(round(float(EXPAND_COST_BASE) * pow(EXPAND_COST_GROWTH, float(expansions))))
+	return LAND_PRICES[star]
 
 ## 本次征地能拿到几格（受上限约束）。
 func expand_step_size(axis: String) -> int:
@@ -2149,14 +2063,19 @@ func _hurt_team(rids: Array, chance: float, ticks: int, with_job_passive: bool =
 	MissionService._hurt_team(self, rids, chance, ticks, with_job_passive)
 
 func building_star_req(fid: String) -> int:
-	var base := ConfigDB.star_requirement(fid)
-	for rid2 in research_done:
-		var line: Dictionary = ConfigDB.research_lines.get(String(rid2), {})
-		if String(line.get("unlocks", "")) == fid:
-			return maxi(1, base - 1)
-	return base
+	return ConfigDB.star_requirement(fid)
 
-## 研究槽：研究实验室 ×2（正式规则）+ 秘密服务器 ×1（美术冻结期间的过渡，见注释）。
+func building_lock(fid: String) -> String:
+	var need := building_star_req(fid)
+	if star < need:
+		return "需 %d★" % need
+	for line in ConfigDB.research_list:
+		if line.unlocks == fid and not research_done.has(line.id):
+			return "研究·" + String(line.name)
+	if _is_legendary(fid) and _has_fid(fid):
+		return "已建成 · 限一座"
+	return ""
+
 func research_slots() -> int:
 	return ResearchService.research_slots(self)
 
@@ -2165,9 +2084,6 @@ func research_speed_mult() -> float:
 
 func active_research_count() -> int:
 	return ResearchService.active_research_count(self)
-
-func _free_tech_residents(max: int) -> Array:
-	return ResearchService._free_tech_residents(self, max)
 
 func can_start_research(line_id: String) -> bool:
 	return ResearchService.can_start_research(self, line_id)
@@ -2399,41 +2315,32 @@ func current_event() -> Dictionary:
 func gigs_blocked() -> bool:
 	return bool(current_event().get("block_gigs", false))
 
-## 按 STAR_REQS 逐级判定。条件全部满足才继续往上，中间断一级就停。
 func _recalc_star() -> void:
-	var next := 1
-	for req: Dictionary in STAR_REQS:
-		if int(req["star"]) != next + 1:
-			continue
-		if not _meets_req(req):
-			break
-		next = int(req["star"])
-	if next <= star:
-		return
-	# 可能一次跨多级（例如补建到 10 栋时同时满足 4、5 星）
-	while star < next:
+	var before := star
+	while star < MAX_STAR and star_progress().remaining.is_empty():
 		star += 1
 		EventBus.rep_changed.emit(rep, star)
 		EventBus.star_up.emit(star, star_title())
-		# 升星报纸 + 暂停（阶段 12）。
-		set_speed(0)
-		EventBus.news_paper.emit("号外 · %d 星「%s」" % [star, star_title()], next_goal())
+		if star == MAX_STAR:
+			EventBus.news_paper.emit("传奇街区落成",
+				"用时 %d 天 %d 小时   ·   消费收入 €%d\n成功委托 %d 次   ·   已发现相性 %d / %d" % [
+				day() - 1, (tick % TICKS_PER_DAY) / TICKS_PER_HOUR, consumer_income,
+				gigs_done, combos_found.size(), ConfigDB.combos.size()])
+		else:
+			EventBus.news_paper.emit("★ %d  %s" % [star, star_title()],
+				"人口上限 %d 人  ·  可扩至 %d × %d\n%s" % [resident_cap(), land_cap().x, land_cap().y, next_goal()])
+	if star == before:
+		return
 	_update_unlock_rect()
-	# 升星会解锁更高星委托、也会扩容委托板，立刻补上不用等到次日早晨。
+	# 升星时为新难度留一个位置，保留其余未接委托。
+	if star in [3, 4] and gig_board.size() >= board_capacity():
+		for i in range(gig_board.size() - 1, -1, -1):
+			if gig_board[i].id != "courier_chip":
+				gig_board.remove_at(i)
+				break
 	_fill_gigs(board_capacity())
 	EventBus.board_changed.emit()
 
-func _meets_req(req: Dictionary) -> bool:
-	return gigs_done >= int(req.get("gigs", 0)) \
-		and threats_handled >= int(req.get("handled", 0)) \
-		and bosses_killed >= int(req.get("bosses", 0)) \
-		and rep >= int(req.get("rep", 0)) \
-		and buildings.size() >= int(req.get("buildings", 0)) \
-		and t5_gigs_done >= int(req.get("t5", 0)) \
-		and maxed_building_count() >= int(req.get("maxed", 0)) \
-		and highest_resident_level() >= int(req.get("resident_level", 0))
-
-## 满级设施数量（阶段 10 的 9 星门槛）。
 func maxed_building_count() -> int:
 	var n := 0
 	for b in buildings:
@@ -2442,9 +2349,12 @@ func maxed_building_count() -> int:
 			n += 1
 	return n
 
-## 现有十星流程保留至步骤 2；已去除精通门槛。
 func resident_cap() -> int:
-	return mini(100, 8 + (star - 1) * 10)
+	var apartments := 0
+	for b in buildings:
+		if b.fid == "luxury_apartment":
+			apartments += 1
+	return mini(40, int(POPULATION[star]) + 4 * mini(4, apartments))
 
 func _layout_graph():
 	if _graph == null or _graph_revision != layout_revision :

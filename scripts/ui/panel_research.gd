@@ -30,6 +30,7 @@ func refresh() -> void:
 		sig += String(dn) + ";"
 	for rk in Game.research.keys():
 		sig += "%s:%d;" % [String(rk), int(Game.research[rk]["left"])]
+	sig += str([Game.research_slots(), Game.research_speed_mult()])
 	if sig == _sig:
 		return
 	_sig = sig
@@ -56,7 +57,7 @@ func _workbench() -> void:
 		_body.add_child(tip)
 
 func _research_lines() -> void:
-	_sect("研究（槽 %d/%d · 秘密服务器加速 ×%.0f%%）" % [
+	_sect("研究（槽 %d/%d · 研究速度 %.0f%%）" % [
 		Game.active_research_count(), Game.research_slots(), Game.research_speed_mult() * 100.0])
 	for rl: Dictionary in ConfigDB.research_list:
 		_body.add_child(_line(rl))
@@ -78,12 +79,13 @@ func _line(rl: Dictionary) -> PanelContainer:
 	name.text = String(rl["name"]) + ("（已完成）" if done else "")
 	col.add_child(name)
 	var preq := String(rl["prereq"])
-	var preq_ok: bool = Game._has_fid(preq)
+	var preq_ok := Game.research_slots() > 0
+	var need := Game.building_star_req(rl.unlocks)
 	var preq_name := String(ConfigDB.get_facility(preq).get("name", preq))
 	var uname := String(ConfigDB.get_facility(String(rl["unlocks"])).get("name", rl["unlocks"]))
 	var meta := UIStyle.label(11, UIStyle.MUTED)
 	meta.clip_text = true
-	meta.text = "€%d · %d 小时 · 提前 1 星解锁" % [int(rl["cost"]), int(rl["hours"])]
+	meta.text = "%d★ · €%d · 基础 %d 小时" % [need, int(rl.cost), int(rl.hours)]
 	col.add_child(meta)
 	# 前提与解锁目标拆成独立短行：中文没有词边界，长句开了自动换行会被硬拆（如「豪/华公寓」）。
 	var unl := UIStyle.label(11, UIStyle.DIM)
@@ -102,21 +104,21 @@ func _line(rl: Dictionary) -> PanelContainer:
 		bar.custom_minimum_size = Vector2(90, 8)
 		row.add_child(bar)
 		var left_h := Game.hours_left(int(rec["left"]))
-		row.add_child(UIStyle.chip("%d 小时" % left_h, Color(0.5, 0.9, 1.0)))
+		row.add_child(UIStyle.chip(("%d 小时" % left_h) if preq_ok else "工作台停用", Color(0.5, 0.9, 1.0)))
 	else:
 		# 禁用原因提示：槽位/前提/资金，避免按钮变灰但看不出为什么。
 		# 放在左侧文本列而不是按钮旁边：芯片在窄行里会被逐字换行成竖排。
 		var reason := ""
 		if done:
 			reason = ""
+		elif Game.star < need:
+			reason = "需升到 %d 星" % need
+		elif not preq_ok:
+			reason = "需要营业中的黑客工作台"
 		elif Game.active_research_count() >= Game.research_slots():
 			reason = "槽位已满"
-		elif not preq_ok:
-			reason = "缺前提建筑"
 		elif Game.money < int(rl["cost"]):
-			reason = "钱不够"
-		elif Game._free_tech_residents(1).is_empty():
-			reason = "缺技术系居民"
+			reason = "资金不足"
 		if reason != "":
 			var why := UIStyle.label(11, UIStyle.DANGER)
 			why.text = "· " + reason

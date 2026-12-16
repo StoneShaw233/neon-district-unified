@@ -3,11 +3,11 @@ extends RefCounted
 const TABLES := ["themes", "facilities", "jobs", "gigs", "bosses", "weapons", "cyberware", "research", "combos", "start_town", "tutorial", "achievements"]
 const WRAPPED := {"combos": "combos", "start_town": "buildings", "tutorial": "steps", "achievements": "achievements"}
 const NUMBERS := {
-	"facilities": {"size": [1, 4], "cost": [0, 1e8], "income": [0, 1e8], "star": [1, 10], "max_level": [1, 100]},
-	"gigs": {"need": [1, 1e8], "pay": [0, 1e8], "rep": [0, 1e8], "hours": [1, 1000], "star": [1, 10]},
+	"facilities": {"size": [1, 4], "cost": [0, 1e8], "income": [0, 1e8], "star": [1, 5], "max_level": [1, 100]},
+	"gigs": {"need": [1, 1e8], "pay": [0, 1e8], "rep": [0, 1e8], "hours": [1, 1000], "star": [1, 5]},
 	"bosses": {"power": [1, 1e8], "pay": [0, 1e8], "rep": [0, 1e8]},
-	"weapons": {"price": [0, 1e8], "star": [1, 10], "rarity": [1, 5]},
-	"cyberware": {"price": [0, 1e8], "star": [1, 10], "rarity": [1, 5]},
+	"weapons": {"price": [0, 1e8], "star": [1, 5], "rarity": [1, 5]},
+	"cyberware": {"price": [0, 1e8], "star": [1, 5], "rarity": [1, 5]},
 	"research": {"cost": [0, 1e8], "hours": [1, 1000]},
 	"tutorial": {"n": [1, 1e9]}, "achievements": {"n": [1, 1e9], "money": [0, 1e8], "rep": [0, 1e8]},
 }
