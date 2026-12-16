@@ -135,7 +135,7 @@ func _show_building(bid: int) -> void:
 	var b: Dictionary = Game.buildings[idx]
 	var tier: Dictionary = Game.region_tier_for(idx)
 	var details := Game.income_breakdown(idx)
-	var signature := str([bid, b["level"], b["rot"], b.get("income_acc", 0), b["visits"], details, _details_open])
+	var signature := str([bid, b["level"], b["rot"], b.get("income_acc", 0), b["visits"], details, Game.day(), b.get("today_income", 0), _details_open])
 	if signature != _sig:
 		_sig = signature
 		add_theme_stylebox_override("panel", UIStyle.panel_box(UIStyle.MUTED))
@@ -166,6 +166,9 @@ func _show_building(bid: int) -> void:
 		var total := UIStyle.label(12, UIStyle.INK)
 		total.text = "累计收入  €%s" % UIStyle.group(int(b.get("income_acc", 0)))
 		totals.add_child(total)
+		if b["theme"] != "deco":
+			_data_row("今日" if Game.day() >= Game.history_start_day else "读档后", "€%s · %d 人次" % [UIStyle.group(b.get("today_income", 0)), b.get("today_visits", 0)])
+			_data_row("昨日", "€%s · %d 人次" % [UIStyle.group(b.get("yesterday_income", 0)), b.get("yesterday_visits", 0)] if Game.day() > Game.history_start_day else "暂无完整记录")
 		_body.add_child(HSeparator.new())
 		_section("布局加成")
 		_data_row(ConfigDB.theme_name(b["theme"]) + "区域 · " + String(tier["name"]), "×%.1f" % float(tier["mult"]))

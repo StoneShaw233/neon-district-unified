@@ -5,6 +5,7 @@ const UIStyle := preload("res://scripts/ui/ui_style.gd")
 
 var host
 
+var _suggestions := {}
 var _filter := "all"
 var _sig := ""
 var _filter_row: HBoxContainer
@@ -65,7 +66,7 @@ func invalidate() -> void:
 	_sig = ""
 
 func refresh() -> void:
-	var sig := "%s|%d|%d" % [_filter, Game.star, ConfigDB.catalog_entries().size()]
+	var sig := str([_filter, Game.star, Game.layout_revision, Game.research_done])
 	if sig != _sig:
 		_sig = sig
 		_rebuild()
@@ -78,6 +79,7 @@ func _make_filters() -> ScrollContainer:
 	_filter_row = UIStyle.hbox(6)
 	sc.add_child(_filter_row)
 	_filter_row.add_child(_filter_button("all", "全部", Color(0.75, 0.85, 1.0)))
+	_filter_row.add_child(_filter_button("suggest", "相性推荐", UIStyle.GOLD))
 	for th in ConfigDB.THEME_ORDER:
 		var name := "植物" if th == "deco" else ConfigDB.theme_name(th)
 		_filter_row.add_child(_filter_button(th, name, ConfigDB.theme_color(th)))
@@ -113,11 +115,26 @@ func _rebuild() -> void:
 	var filters := _find_filters()
 	for b in filters:
 		_style_filter(b)
+	_suggestions.clear()
+	for combo in ConfigDB.combos:
+		var missing := []
+		for fid in combo.fids:
+			if not Game._has_fid(fid):
+				missing.append(fid)
+		if missing.size() == 1:
+			_suggestions[missing[0]] = combo.name
 	for f in ConfigDB.catalog_entries():
 		var th := String(f["theme"])
-		if _filter != "all" and th != _filter:
+		if _filter == "suggest":
+			if not _suggestions.has(f.id):
+				continue
+		elif _filter != "all" and th != _filter:
 			continue
 		_grid.add_child(_make_card(f))
+	if _filter == "suggest" and _cards.is_empty():
+		var empty := UIStyle.label(13, UIStyle.MUTED)
+		empty.text = "暂无只缺一种设施的组合"
+		_grid.add_child(empty)
 
 func _find_filters() -> Array:
 	var out: Array = []
@@ -187,13 +204,19 @@ func _make_card(f: Dictionary) -> PanelContainer:
 	name.clip_text = true
 	col.add_child(name)
 	var price := UIStyle.label(12, UIStyle.MONEY if not locked else Color(1.0, 0.84, 0.45))
-	price.text = ("🔒 升到 %d★" % need) if locked else "€%s" % UIStyle.group(Game.facility_cost(f))
+	price.text = ("升到 %d★" % need) if locked else "€%s" % UIStyle.group(Game.facility_cost(f))
 	col.add_child(price)
 	# 功能标识：一行为什么要建它（豆包评审：卡片看不出用途，新手难判优先级）。
 	var fn := UIStyle.label(10, Color(0.66, 0.78, 0.9))
 	fn.text = _function_tag(f)
 	fn.clip_text = true
 	col.add_child(fn)
+	if _suggestions.has(fid):
+		var match_label := UIStyle.label(11, UIStyle.GOLD)
+		match_label.text = "可搭配 · " + String(_suggestions[fid])
+		match_label.clip_text = true
+		col.add_child(match_label)
+		card.tooltip_text = "其他成员已建造，贴边连通后生效"
 	if locked:
 		# 轻微压暗 + 灰蓝描边：既区分"不可建"，又不牺牲「升到 N★」的可读性。
 		card.modulate = Color(0.82, 0.82, 0.9, 1.0)

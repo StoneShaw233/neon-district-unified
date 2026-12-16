@@ -23,6 +23,7 @@ var _nav_labels := {}
 var _modal_shade: ColorRect
 var _goal_progress: Label
 
+var _net: Label
 var _money_label: Label
 var _star_label: Label
 var _star_bar: ProgressBar
@@ -122,6 +123,9 @@ func _process(delta: float) -> void:
 	if _refresh_left > 0.0:
 		return
 	_refresh_left = 0.1
+	var net := Game.money - Game.opening_cash
+	_net.text = ("今日净额 " if Game.day() >= Game.history_start_day else "读档后 ") + ("+" if net > 0 else ("-" if net < 0 else "")) + "€" + UIStyle.group(absi(net))
+	_net.add_theme_color_override("font_color", UIStyle.DANGER if net < 0 else UIStyle.MONEY)
 	_clock_label.text = "第%d天 %02d:00" % [
 		Game.day(), Game.hour_of_day()]
 	_pop_label.text = "居民 %d / %d" % [Game.residents.size(), Game.resident_cap()]
@@ -129,7 +133,7 @@ func _process(delta: float) -> void:
 	_gig_badge.text = str(Game.gig_board.size())
 	_gig_badge.visible = not Game.gig_board.is_empty()
 	_event_button.visible = not Game.boss.is_empty() or not Game.current_event().is_empty()
-	_event_button.text = ("威胁来袭 · " + String(Game.boss.get("name", "")) + "  →") if not Game.boss.is_empty() else Game.event_text()
+	_event_button.text = ("%s · %d 小时后袭击  →" % [Game.boss["name"], Game.hours_left(Game.boss["attack_in"])]) if not Game.boss.is_empty() else Game.event_text()
 	_star_label.text = "★%d %s" % [Game.star, Game.star_title()]
 	_rep_label.text = "声望 %s" % UIStyle.group(Game.rep)
 	_star_bar.value = _star_ratio() * 100.0
@@ -139,6 +143,7 @@ func _process(delta: float) -> void:
 		_pages[_tab].refresh()
 	_pages["inspect"].refresh()
 	_tick_goal_card()
+	_resize_goal()
 
 func _input(event: InputEvent) -> void:
 	_hint_time = 3.0
@@ -206,6 +211,26 @@ func on_demolish_mode() -> void:
 	view.demolish = not was_selected
 	if view.demolish:
 		EventBus.notice.emit("拆除：点一栋房子，返还一半造价")
+
+# 每轮选使全队战力最高的可用成员，达标后留人经营。
+func recommend_team(key: String, need: int, threat := false) -> Array:
+	var team := []
+	for slot in Game.MAX_SQUAD:
+		var best := -1
+		var power := -1
+		for r in Game.residents:
+			if r.id in team or not Game.can_send(r.id):
+				continue
+			var candidate := Game.boss_team_power(team + [r.id]) if threat else Game.gig_team_power(team + [r.id], key)
+			if candidate > power:
+				best = r.id
+				power = candidate
+		if best < 0:
+			break
+		team.append(best)
+		if power >= need:
+			break
+	return team
 
 func start_pick(uid: int) -> void:
 	picking_uid = uid
@@ -328,7 +353,13 @@ func _build_top() -> void:
 	_money_label.custom_minimum_size.x = 124
 	_money_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_money_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	row.add_child(_money_label)
+	var balance := UIStyle.vbox(0)
+	balance.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(balance)
+	balance.add_child(_money_label)
+	_net = UIStyle.label(11, UIStyle.MONEY)
+	_net.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	balance.add_child(_net)
 	_star_box = PanelContainer.new()
 	_star_box.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.add_child(_star_box)
@@ -565,6 +596,8 @@ func _build_headline() -> void:
 	_head_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_head_body)
 
+var _fold: Button
+var _goal_body: VBoxContainer
 var _goal_card: PanelContainer
 var _goal_title: Label
 var _goal_text: Label
@@ -586,7 +619,20 @@ func _build_goal_card() -> void:
 	var col := UIStyle.vbox(8)
 	_goal_card.add_child(col)
 	_goal_title = UIStyle.label(11, UIStyle.GOLD)
-	col.add_child(_goal_title)
+	var heading := UIStyle.hbox(6)
+	col.add_child(heading)
+	_goal_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(_goal_title)
+	_fold = UIStyle.make_button("收起", UIStyle.MUTED, Vector2(52, 24))
+	heading.add_child(_fold)
+	_goal_body = UIStyle.vbox(7)
+	col.add_child(_goal_body)
+	col = _goal_body
+	_fold.pressed.connect(func() -> void:
+		_goal_body.visible = not _goal_body.visible
+		_fold.text = "收起" if _goal_body.visible else "展开"
+		_resize_goal()
+	)
 	_goal_text = UIStyle.label(14, UIStyle.INK)
 	_goal_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_goal_text)
@@ -604,6 +650,9 @@ func _build_goal_card() -> void:
 	_goal_action = UIStyle.make_button("查看目标", UIStyle.GOLD, Vector2(0, 28))
 	_goal_action.pressed.connect(_focus_goal)
 	col.add_child(_goal_action)
+
+func _resize_goal() -> void:
+	_goal_card.size = Vector2(288, 0)
 
 func _focus_goal() -> void:
 	var goal: Dictionary = Game.current_goal()
@@ -690,9 +739,14 @@ func _tick_goal_card() -> void:
 	_goal_progress.text = "%d / %d" % [prog.x, prog.y]
 	if goal.is_empty():
 		_goal_action.visible = false
-		_goal_title.text = "✓ 新手引导完成 %d/%d" % [prog.x, prog.y]
-		_goal_text.text = "自由发展吧：升星、扩张、凑更多相性"
-		_goal_hint.text = "按空格暂停 · Esc 取消当前操作"
+		var req := Game._next_star_req()
+		_goal_title.text = "下一目标 · %d 星" % (Game.star + 1) if not req.is_empty() else "最高星级 · 自由经营"
+		_goal_text.text = Game._req_progress(req) if not req.is_empty() else Game.star_title()
+		_goal_hint.text = "完成剩余条件即可升星" if not req.is_empty() else "继续经营，发现更多建筑相性"
+		_goal_card.tooltip_text = Game.next_goal()
+		_goal_bar.max_value = 100
+		_goal_bar.value = _star_ratio() * 100
+		_goal_progress.text = "%d%%" % int(_goal_bar.value)
 		return
 	_goal_title.text = "当前目标 %d/%d" % [prog.x + 1, prog.y]
 	_goal_action.visible = true
@@ -1045,6 +1099,11 @@ func _dismiss_news() -> void:
 		Game.resume_from("news")
 
 func _reset_dialogs() -> void:
+	_goal_body.show()
+	_fold.text = "收起"
+	_pages["people"].reset_filter()
+	_pages["build"]._filter = "all"
+	_pages["build"].invalidate()
 	_news_queue.clear()
 	_more.hide()
 	_close_drawer(false)
@@ -1131,6 +1190,17 @@ func _tick_notices(delta: float) -> void:
 			p.queue_free()
 
 func _tick_hint(delta: float) -> void:
+	if view != null:
+		if view.moving_bid >= 0:
+			_hint.text = "左键确认搬迁 · R 旋转 · Esc 取消"
+		elif view.build_mode != "":
+			_hint.text = "左键建造 · R 旋转 · Esc 取消"
+		elif view.road_mode or view.clear_mode or view.demolish:
+			_hint.text = ("左键铺路" if view.road_mode else ("左键清理废墟" if view.clear_mode else "左键选择拆除目标")) + " · Esc 取消"
+		else:
+			_hint.text = "左键选择 · 右键拖动 · 滚轮缩放 · 空格暂停"
+		if view.moving_bid >= 0 or view.build_mode != "" or view.road_mode or view.clear_mode or view.demolish:
+			_hint_time = 3.0
 	if _hint_time > 0.0:
 		_hint_time -= delta
 	_hint.modulate.a = clampf(_hint_time / 0.4, 0.0, 1.0)

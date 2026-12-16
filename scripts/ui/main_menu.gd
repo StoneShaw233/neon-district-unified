@@ -4,6 +4,7 @@ extends Control
 const UIStyle := preload("res://scripts/ui/ui_style.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 
+var _new: Button
 var hud
 var _home: VBoxContainer
 var _settings: VBoxContainer
@@ -28,36 +29,54 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	if hud != null and hud.view != null:
 		hud.view.visible = false
-	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.02, 0.05, 0.18)
+	var shade := GradientTexture2D.new()
+	shade.gradient = Gradient.new()
+	shade.gradient.offsets = PackedFloat32Array([0.0, 0.23, 0.58, 1.0])
+	shade.gradient.colors = PackedColorArray([Color("050c1bf7"), Color("071327da"), Color("06132930"), Color("06132908")])
+	shade.width = 512
+	var dim := TextureRect.new()
+	dim.texture = shade
+	dim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
-	var card := PanelContainer.new()
-	card.offset_left = 72.0
-	card.offset_top = 78.0
-	card.offset_right = 460.0
-	card.offset_bottom = 620.0
-	card.add_theme_stylebox_override("panel", UIStyle.panel_box(Color(0.35, 0.9, 1.0)))
+	var card := CenterContainer.new()
+	card.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	card.offset_left = 80
+	card.offset_right = 410
 	add_child(card)
-	var root := UIStyle.vbox(14)
+	var root := UIStyle.vbox(10)
+	root.custom_minimum_size.x = 330
 	card.add_child(root)
-	var title := UIStyle.label(40, UIStyle.GOLD)
+	var brand := UIStyle.hbox(12)
+	root.add_child(brand)
+	var mark = preload("res://scripts/ui/nav_icon.gd").new()
+	mark.kind = "brand"
+	mark.ink = UIStyle.CYAN
+	mark.custom_minimum_size = Vector2(34, 34)
+	brand.add_child(mark)
+	var sub := UIStyle.label(15, UIStyle.CYAN)
+	sub.text = "N E O N   D I S T R I C T"
+	brand.add_child(sub)
+	var title := UIStyle.label(64, Color("fff0ca"))
 	title.text = "霓虹街区"
+	title.add_theme_color_override("font_shadow_color", Color("b64454"))
+	title.add_theme_constant_override("shadow_offset_x", 3)
+	title.add_theme_constant_override("shadow_offset_y", 4)
 	root.add_child(title)
-	var sub := UIStyle.label(14, UIStyle.MUTED)
-	sub.text = "赛博朋克街区经营"
-	root.add_child(sub)
 	var line := ColorRect.new()
 	line.custom_minimum_size = Vector2(0, 2)
-	line.color = Color(0.35, 0.9, 1.0, 0.7)
-	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.color = UIStyle.GOLD
 	root.add_child(line)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 14
+	root.add_child(gap)
 	_home = UIStyle.vbox(10)
 	root.add_child(_home)
 	_continue = _btn("继续游戏", UIStyle.MONEY, _on_continue)
 	_home.add_child(_continue)
-	_home.add_child(_btn("新游戏", Color(0.45, 0.9, 1.0), _on_new))
+	_new = _btn("新游戏", UIStyle.INK, _on_new)
+	_home.add_child(_new)
 	_load = _btn("读档", UIStyle.GOLD, _on_load)
 	_home.add_child(_load)
 	_home.add_child(_btn("设置", Color(0.78, 0.7, 1.0), _show_settings))
@@ -104,10 +123,53 @@ func _ready() -> void:
 
 
 func _btn(text: String, accent: Color, cb: Callable) -> Button:
-	var b := UIStyle.make_button(text, accent, Vector2(300, 40))
+	var b := UIStyle.make_button(text, accent, Vector2(300, 46))
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_size_override("font_size", 17)
+	_style_action(b, false)
 	b.pressed.connect(cb)
 	return b
 
+
+func _style_action(button: Button, primary: bool) -> void:
+	for state in ["normal", "hover", "pressed"]:
+		var box := StyleBoxFlat.new()
+		box.content_margin_left = 21
+		box.bg_color = UIStyle.GOLD if primary else Color("101f32a8")
+		box.border_width_left = 3
+		box.border_color = Color("fff2c9") if primary else Color("54718b")
+		if state != "normal":
+			box.bg_color = Color("ffe0a0") if primary else Color("20435a")
+			box.border_color = UIStyle.CYAN
+		button.add_theme_stylebox_override(state, box)
+		button.add_theme_color_override("font_color" if state == "normal" else "font_" + state + "_color", UIStyle.PANEL if primary else UIStyle.INK)
+
+func _process(delta: float) -> void:
+	if visible:
+		_rain_time = fmod(_rain_time + delta, 20.0)
+		queue_redraw()
+
+var _rain_time := 0.0
+
+func _draw() -> void:
+	# 与夜景图保持同一裁切，车窗光带沿远处高架移动。
+	var tex := preload("res://assets/environment/menu_background.png")
+	var scale_factor := maxf(size.x / tex.get_width(), size.y / tex.get_height())
+	var extent := tex.get_size() * scale_factor
+	var origin := (size - extent) * 0.5
+	var phase := fmod(_rain_time, 10.0) / 10.0
+	for i in 17:
+		var x := 0.26 + phase * 0.35 - i * 0.006
+		if x < 0.29 or x > 0.485:
+			continue
+		var pos := origin + Vector2(x, 0.38 + (x - 0.29) * 0.18) * extent
+		draw_rect(Rect2(pos, Vector2(4, 2) * scale_factor), Color(1, 0.78, 0.41, 0.64))
+	for light in [Vector2(0.638, 0.022), Vector2(0.731, 0.06)]:
+		draw_circle(origin + light * extent, 1.6 * scale_factor, Color(1, 0.26, 0.23, 0.45 + 0.4 * sin(_rain_time * PI)))
+	for i in 110:
+		var x := fposmod(i * 131.7 - _rain_time * 64.0, 1280.0) / 1280.0 * size.x
+		var y := fposmod(i * 277.3 + _rain_time * (360 + 36 * (i % 5)), 720.0) / 720.0 * size.y
+		draw_line(Vector2(x, y), Vector2(x - 2, y + 13), Color(0.67, 0.86, 1, 0.14), 1.0)
 
 func _refresh() -> void:
 	var playing: bool = Game.session_started
@@ -115,8 +177,12 @@ func _refresh() -> void:
 	_continue.disabled = not playing
 	var has: bool = Game.has_save()
 	_load.disabled = not has
+	_style_action(_continue, playing)
+	_style_action(_new, not playing and not has)
+	_style_action(_load, not playing and has)
+	_home.move_child(_load, 1 if has and not playing else 2)
 	var legacy := Game._Save.legacy_message()
-	_load.text = "读档" if has else ("旧版存档 · 需新游戏" if not legacy.is_empty() else "读档（没有存档）")
+	_load.text = ("读档" if playing else "继续游戏") if has else ("旧版存档 · 需新游戏" if not legacy.is_empty() else "读档（没有存档）")
 	if _legacy_hint == null:
 		_legacy_hint = UIStyle.label(12, UIStyle.GOLD)
 		_legacy_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

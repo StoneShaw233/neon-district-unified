@@ -29,7 +29,10 @@ func invalidate() -> void:
 	_sig = ""
 
 func refresh() -> void:
-	var sig := "%d|" % host.picking_uid
+	for rid in host.picked.duplicate():
+		if not Game.can_send(rid):
+			host.picked.erase(rid)
+	var sig := str([host.picking_uid, Game.layout_revision, Game.graffiti_rep_mult()])
 	for rid in host.picked:
 		sig += "%d," % int(rid)
 	sig += "|i%d" % int(round(Game.intel_power_mult() * 100.0))
@@ -38,8 +41,8 @@ func refresh() -> void:
 	for m in Game.missions:
 		sig += "m%s%s" % [m["kind"], str(m["rids"])]
 	for r in Game.residents:
-		sig += "r%d:%d:%d:%d:%d" % [r.id, r.state, int(Game.can_send(r.id)), Game.battle_power(r, "combat"), Game.battle_power(r, "hack")]
-		sig += ":%d" % Game.battle_power(r, "social")
+		sig += "r%d:%d:%d:%d:%d" % [r.id, int(r.state == Resident.State.AWAY), int(Game.can_send(r.id)), Game.battle_power(r, "combat"), Game.battle_power(r, "hack")]
+		sig += ":%d:%s" % [Game.battle_power(r, "social"), r.job_id]
 	var mission_sig := ""
 	for m in Game.missions:
 		mission_sig += "%s:%s:%d;" % [m["kind"], str(m["rids"]), Game.hours_left(int(m["left"]))]
@@ -120,10 +123,10 @@ func _make_card(g: Dictionary) -> PanelContainer:
 	var chips := UIStyle.hbox(4)
 	col.add_child(chips)
 	chips.add_child(UIStyle.chip("需要%s %d" % [_power_name(String(g["power"])), int(g["need"])], accent))
-	chips.add_child(UIStyle.chip("€%s" % UIStyle.group(int(g["pay"])), UIStyle.MONEY))
+	chips.add_child(UIStyle.chip("基础 €%s" % UIStyle.group(int(g["pay"])), UIStyle.MONEY))
 	var chips2 := UIStyle.hbox(4)
 	col.add_child(chips2)
-	chips2.add_child(UIStyle.chip("声望 +%d" % int(g["rep"]), UIStyle.GOLD))
+	chips2.add_child(UIStyle.chip("基础声望 +%d" % int(g["rep"]), UIStyle.GOLD))
 	chips2.add_child(UIStyle.chip("%d 小时" % int(g["hours"]), UIStyle.MUTED))
 	if not open:
 		var go := UIStyle.make_button("组队", accent, Vector2(72, 28))
@@ -146,6 +149,13 @@ func _make_card(g: Dictionary) -> PanelContainer:
 		note = " · 情报已计入"
 	sum.text = "战力 %d / %d · %s%s" % [pw, need, Game.grade_text(ratio), note]
 	col.add_child(sum)
+	if not host.picked.is_empty():
+		var forecast := Game.MissionService.gig_preview(Game, host.picked, g)
+		var reward := UIStyle.label(13, UIStyle.INK)
+		reward.text = "预计到手 €%s   声望 %+d   游戏内 %d 分钟" % [UIStyle.group(forecast.pay), forecast.rep, roundi(forecast.ticks * 60.0 / Game.TICKS_PER_HOUR)]
+		reward.tooltip_text = "按当前队伍与街区加成计算，时间为游戏内时间"
+		reward.mouse_filter = Control.MOUSE_FILTER_PASS
+		col.add_child(reward)
 	var faces := GridContainer.new()
 	faces.columns = 8
 	faces.add_theme_constant_override("h_separation", 4)
@@ -158,6 +168,14 @@ func _make_card(g: Dictionary) -> PanelContainer:
 	var cancel := UIStyle.make_button("收起", UIStyle.MUTED, Vector2(64, 30))
 	cancel.pressed.connect(func() -> void: host.cancel_pick())
 	actions.add_child(cancel)
+	var recommend := UIStyle.make_button("推荐队伍", UIStyle.CYAN, Vector2(96, 30))
+	recommend.pressed.connect(func() -> void:
+		host.picked.assign(host.recommend_team(key, need))
+		if host.picked.is_empty():
+			EventBus.notice.emit("暂时没有可派遣的居民")
+		invalidate()
+	)
+	actions.add_child(recommend)
 	var send := UIStyle.make_button("出发（%d人）" % host.picked.size(), accent, Vector2(120, 30))
 	send.disabled = host.picked.is_empty()
 	send.pressed.connect(func() -> void: host.send_gig(uid))

@@ -100,6 +100,16 @@ static func grade_text(game: Node, ratio: float) -> String:
 		return "部分成功"
 	return "失败"
 
+static func gig_duration(game: Node, team: Array, gig: Dictionary) -> int:
+	# 技术专家：技术委托耗时 -20%。
+	var left_ticks = int(gig["hours"]) * game.TICKS_PER_HOUR
+	if String(gig["power"]) == "hack" and game._team_has_passive(team, "fast_sabotage"):
+		left_ticks = int(round(float(left_ticks) * 0.8))
+	# 黑客帝国激活时科技（hack 路）委托耗时 -30%。
+	if String(gig["power"]) == "hack":
+		left_ticks = int(round(float(left_ticks) * game.tech_gig_time_mult()))
+	return left_ticks
+
 static func dispatch_gig(game: Node, uid: int, rids: Array) -> bool:
 	var found = -1
 	for i in game.gig_board.size():
@@ -115,13 +125,7 @@ static func dispatch_gig(game: Node, uid: int, rids: Array) -> bool:
 	game.gig_board.remove_at(found)
 	for rid in team:
 		game.resident_by_id(int(rid)).pull_off_street()
-	# 技术专家：技术委托耗时 -20%。
-	var left_ticks = int(gig["hours"]) * game.TICKS_PER_HOUR
-	if String(gig["power"]) == "hack" and game._team_has_passive(team, "fast_sabotage"):
-		left_ticks = int(round(float(left_ticks) * 0.8))
-	# 黑客帝国激活时科技（hack 路）委托耗时 -30%。
-	if String(gig["power"]) == "hack":
-		left_ticks = int(round(float(left_ticks) * game.tech_gig_time_mult()))
+	var left_ticks := gig_duration(game, team, gig)
 	game.missions.append(MissionRecord.new({
 		"rids": team,
 		"kind": "gig",
@@ -152,7 +156,7 @@ static func _resolve_mission(game: Node, m: MissionRecord) -> void:
 		game._resolve_gig(team, m["gig"])
 	EventBus.board_changed.emit()
 
-static func _resolve_gig(game: Node, rids: Array, gig: Dictionary) -> void:
+static func gig_preview(game: Node, rids: Array, gig: Dictionary) -> Dictionary:
 	var key = String(gig["power"])
 	var pwr = game.gig_team_power(rids, key)
 	var need = maxi(1, int(gig["need"]))
@@ -163,6 +167,21 @@ static func _resolve_gig(game: Node, rids: Array, gig: Dictionary) -> void:
 	if ratio >= 1.5:
 		pay = int(round(float(pay) * 1.5))
 		rep_gain = int(round(float(rep_gain) * 1.5))
+	elif ratio < 0.5:
+		pay = 0
+		rep_gain = -8
+	elif ratio < 1.0:
+		pay = int(round(float(pay) * ratio))
+		rep_gain = int(round(float(rep_gain) * 0.5))
+	return {"pay": pay, "rep": rep_gain, "ratio": ratio, "grade": outcome, "ticks": gig_duration(game, rids, gig)}
+
+static func _resolve_gig(game: Node, rids: Array, gig: Dictionary) -> void:
+	var result := gig_preview(game, rids, gig)
+	var pay: int = result.pay
+	var rep_gain: int = result.rep
+	var ratio: float = result.ratio
+	var outcome: String = result.grade
+	if ratio >= 1.5:
 		game._grant_team_xp(rids, 30)
 		game.gigs_done += 1
 		if int(gig.get("star", 0)) >= 5:
@@ -175,13 +194,9 @@ static func _resolve_gig(game: Node, rids: Array, gig: Dictionary) -> void:
 			game.t5_gigs_done += 1
 		game._award_junk(1)
 	elif ratio >= 0.5:
-		pay = int(round(float(pay) * ratio))
-		rep_gain = int(round(float(rep_gain) * 0.5))
 		game._hurt_team(rids, 0.25, 140)
 		game._grant_team_xp(rids, 10)
 	else:
-		pay = 0
-		rep_gain = -8
 		game._hurt_team(rids, 0.5, 180)
 		game._grant_team_xp(rids, 5)
 	if pay > 0:

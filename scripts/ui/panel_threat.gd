@@ -166,7 +166,19 @@ func _rebuild() -> void:
 	send.disabled = host.boss_picked.is_empty() or not Game.can_intercept()
 	send.text = "出发（%d人，路程 1 小时）" % host.boss_picked.size() if Game.can_intercept() else "不足 1 小时，已来不及拦截"
 	send.pressed.connect(func() -> void: host.send_boss())
-	col.add_child(send)
+	var actions := UIStyle.hbox(8)
+	col.add_child(actions)
+	var recommend := UIStyle.make_button("推荐队伍", UIStyle.CYAN, Vector2(96, 32))
+	recommend.disabled = not Game.can_intercept()
+	recommend.pressed.connect(func() -> void:
+		host.boss_picked.assign(host.recommend_team(key, need, true))
+		if host.boss_picked.is_empty():
+			EventBus.notice.emit("暂时没有可派遣的居民")
+		invalidate()
+	)
+	actions.add_child(recommend)
+	send.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(send)
 
 func _face(r, key: String, need: int) -> Button:
 	var rid := int(r.id)

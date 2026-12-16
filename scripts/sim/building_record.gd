@@ -10,6 +10,10 @@ var level: int
 var cost: int
 var base_income: int
 var visits: int
+var today_income: int
+var today_visits: int
+var yesterday_income: int
+var yesterday_visits: int
 var income_acc: int
 var disabled_until: int
 var damaged: bool
@@ -19,7 +23,7 @@ var tag: String
 var satisfy: Dictionary
 
 func _init(raw: Dictionary) -> void:
-	for key in ["bid", "gx", "gy", "size", "rot", "level", "cost", "base_income", "visits", "income_acc", "disabled_until"]:
+	for key in ["bid", "gx", "gy", "size", "rot", "level", "cost", "base_income", "visits", "income_acc", "today_income", "today_visits", "yesterday_income", "yesterday_visits", "disabled_until"]:
 		set(key, int(raw.get(key, 1 if key == "level" else 0)))
 	for key in ["fid", "name", "theme", "tag"]:
 		set(key, String(raw.get(key, "")))
@@ -28,7 +32,7 @@ func _init(raw: Dictionary) -> void:
 
 func to_state() -> Dictionary:
 	var out := {}
-	for key in ["bid", "fid", "gx", "gy", "size", "rot", "level", "cost", "base_income", "visits", "income_acc", "disabled_until", "damaged", "name", "theme", "tag"]:
+	for key in ["bid", "fid", "gx", "gy", "size", "rot", "level", "cost", "base_income", "visits", "income_acc", "today_income", "today_visits", "yesterday_income", "yesterday_visits", "disabled_until", "damaged", "name", "theme", "tag"]:
 		out[key] = get(key)
 	out["satisfy"] = satisfy.duplicate()
 	return out

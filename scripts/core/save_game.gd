@@ -174,7 +174,7 @@ static func migrate(raw: Dictionary) -> Dictionary:
 
 ## 所有加载路径先验证嵌套数据和引用，验证失败时不碰当前 Game。
 static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -> bool:
-	for key in ["rep", "tick", "gigs_done", "bosses_killed", "next_rid", "next_bid", "next_gig_uid", "junk", "lifetime_income", "buildings_moved", "expansions", "event_until", "broke_days", "low_sat_day", "ruins_cleared", "implants_installed", "t5_gigs_done"]:
+	for key in ["history_start_day", "opening_cash", "rep", "tick", "gigs_done", "bosses_killed", "next_rid", "next_bid", "next_gig_uid", "junk", "lifetime_income", "buildings_moved", "expansions", "event_until", "broke_days", "low_sat_day", "ruins_cleared", "implants_installed", "t5_gigs_done"]:
 		if raw.has(key) and not _integer(raw[key]):
 			return false
 	for key in ["event_kind", "event_name", "rng_seed", "rng_state"]:
@@ -198,7 +198,7 @@ static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -
 			return false
 		if int(b["size"]) != int(facility["size"]) or not _integer(b["level"], 1, int(facility["max_level"])):
 			return false
-		for key in ["base_income", "cost", "visits", "income_acc", "disabled_until"]:
+		for key in ["base_income", "cost", "visits", "income_acc", "today_income", "today_visits", "yesterday_income", "yesterday_visits", "disabled_until"]:
 			if b.has(key) and not _integer(b[key]):
 				return false
 		if not _integer(b.get("rot", 0), 0, 3) or not b.get("damaged", false) is bool:

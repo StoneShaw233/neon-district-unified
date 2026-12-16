@@ -19,6 +19,10 @@ func run(main) -> int:
 	_expect(not hud._drawer_open and not hud._drawer.visible, "new game starts with unobstructed map")
 	_expect(hud._nav_icons.size() == 6, "six primary navigation entries")
 	_expect(not hud._menu.visible, "pausing does not open menu")
+	await _click(hud._fold, main)
+	_expect(not hud._goal_body.visible and hud._goal_card.size.y < 70, "folding frees map space")
+	await _click(hud._fold, main)
+	_expect(hud._goal_body.visible, "goals can reopen")
 	await _click(hud._rail_buttons["build"], main)
 	await main.get_tree().create_timer(0.22).timeout
 	_expect(hud._drawer_open and hud._pages["build"].visible, "real mouse click opens build catalog")
@@ -103,6 +107,33 @@ func run(main) -> int:
 	hud.on_build("neon_noodle")
 	Game.new_game()
 	_expect(main.world.build_mode.is_empty() and not hud._drawer_open and not hud._more.visible, "new session clears stale UI tools")
+	Game.set_speed(0)
+	Game.build("neon_noodle", 2, 2)
+	var paid := Game.payout(Game.residents[0], 0)
+	var saved := Game.to_state()
+	_expect(Game.from_state(saved) and Game.money - Game.opening_cash == paid - 400, "daily net survives save/load")
+	Game.tick = Game.TICKS_PER_DAY - 1
+	Game._tick()
+	_expect(Game.buildings[0].yesterday_visits == 1 and Game.buildings[0].yesterday_income == paid and Game.buildings[0].today_income == 0, "midnight rolls over actual receipts")
+	saved.erase("opening_cash")
+	saved.erase("history_start_day")
+	for field in ["today_visits", "today_income", "yesterday_visits", "yesterday_income"]:
+		saved.buildings[0].erase(field)
+	_expect(Game.from_state(saved) and Game.opening_cash == Game.money and Game.history_start_day > Game.day(), "old saves label incomplete history")
+	var gig: Dictionary = Game.gig_board[0]
+	Game.residents[0].injured_until = Game.tick + 100
+	var team: Array = hud.recommend_team(gig.power, gig.need)
+	_expect(not team.is_empty() and team.size() <= Game.MAX_SQUAD and not team.has(Game.residents[0].id), "suggest eligible team only")
+	var forecast := Game.MissionService.gig_preview(Game, team, gig)
+	var balance := Game.money
+	_expect(Game.dispatch_gig(gig.uid, team) and Game.missions[0].left == forecast.ticks, "duration matches forecast")
+	for i in forecast.ticks:
+		Game._tick_missions()
+	_expect(Game.money - balance == forecast.pay and Game.rep == maxi(0, forecast.rep), "forecast agrees with payout")
+	for step in ConfigDB.tutorial_steps:
+		Game._tutorial_done[step.id] = true
+	hud._tick_goal_card()
+	_expect("下一目标" in hud._goal_title.text and not hud._goal_action.visible, "star goals replace completed tutorial")
 	print("UI LAYOUT TOTAL: %d checks, %d failures" % [checks, failures])
 	return failures
 

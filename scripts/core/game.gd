@@ -251,6 +251,8 @@ var _broke_days := 0
 ## 新手引导：已完成的目标 id（引导链路按 data/tutorial.json 顺序推进）。
 var _tutorial_done: Dictionary = {}
 ## 成就统计（阶段 C）：累计收入 / 清理废墟 / 安装义体次数 + 已解锁成就。
+var opening_cash := 5000
+var history_start_day := 1
 var lifetime_income: int = 0
 var ruins_cleared: int = 0
 var implants_installed: int = 0
@@ -317,6 +319,13 @@ func _process(delta: float) -> void:
 
 func _tick() -> void:
 	tick += 1
+	if tick % TICKS_PER_DAY == 0:
+		opening_cash = money
+		for b in buildings:
+			b["yesterday_income"] = b["today_income"]
+			b["yesterday_visits"] = b["today_visits"]
+			b["today_income"] = 0
+			b["today_visits"] = 0
 	navigation.begin_tick()
 	var context := {"decay": decay_scale(), "floor": need_floor(), "speed": resident_speed_bonus(), "limit_decisions": true}
 	for r in residents:
@@ -664,6 +673,7 @@ func _office_income() -> void:
 		var pay := int(round(float(b["base_income"]) * mult))
 		if pay > 0:
 			add_money(pay)
+			b["today_income"] += pay
 			b["income_acc"] = int(b.get("income_acc", 0)) + pay
 
 ## 创伤小队总部：每游戏小时治好所有受伤居民。
@@ -1109,6 +1119,8 @@ func to_state() -> Dictionary:
 		"v": _Save.CURRENT_VERSION,
 		"rules": _Save.RULES,
 		"money": money,
+		"opening_cash": opening_cash,
+		"history_start_day": history_start_day,
 		"rep": rep,
 		"star": star,
 		"tick": tick,
@@ -1163,6 +1175,8 @@ func from_state(data: Dictionary) -> bool:
 	rep = int(data.get("rep", 0))
 	star = clampi(int(data.get("star", 1)), 1, MAX_STAR)
 	tick = int(data.get("tick", 0))
+	opening_cash = int(data.get("opening_cash", money))
+	history_start_day = int(data.get("history_start_day", day() + 1))
 	speed = clampi(int(data.get("speed", 1)), 0, 3)
 	gigs_done = int(data.get("gigs_done", 0))
 	bosses_killed = int(data.get("bosses_killed", 0))
@@ -1302,6 +1316,8 @@ func _reset_play() -> void:
 	_broke_days = 0
 	_tutorial_done.clear()
 	lifetime_income = 0
+	opening_cash = 5000
+	history_start_day = 1
 	ruins_cleared = 0
 	implants_installed = 0
 	_ach_done.clear()
@@ -1439,6 +1455,8 @@ func payout(r, idx: int) -> int:
 	if amount > 0:
 		add_money(amount)
 	var b: Dictionary = buildings[idx]
+	b["today_visits"] += 1
+	b["today_income"] += amount
 	b["visits"] = int(b["visits"]) + 1
 	b["income_acc"] = int(b.get("income_acc", 0)) + amount
 	var sat: Dictionary = b.get("satisfy", {})
