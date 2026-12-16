@@ -180,6 +180,8 @@ static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -
 	for key in ["event_kind", "event_name", "rng_seed", "rng_state"]:
 		if raw.has(key) and not raw[key] is String:
 			return false
+	if not _integer(raw.get("last_threat_tick", 0), 0, int(raw.get("tick", 0))) or not _integer(raw.get("threats_handled", 0)):
+		return false
 	for key in ["intro_boss"]:
 		if raw.has(key) and not raw[key] is bool:
 			return false
@@ -257,6 +259,8 @@ static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -
 			return false
 	var active_boss: Dictionary = raw.get("boss", {})
 	if not active_boss.is_empty():
+		if not active_boss.get("intro", false) is bool or not _integer(active_boss.get("intro_hits", 0)):
+			return false
 		if not _boss_id(active_boss.get("id", "")):
 			return false
 		for key in ["name", "kind"]:

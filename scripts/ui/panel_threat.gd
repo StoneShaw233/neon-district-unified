@@ -24,7 +24,10 @@ func invalidate() -> void:
 func refresh() -> void:
 	var sig := "none"
 	if not Game.boss.is_empty():
-		sig = "%s|%d|%d" % [Game.boss.get("id", ""), int(Game.boss_busy()), int(Game.boss.get("left", 0)) / Game.TICKS_PER_HOUR]
+		for rid in host.boss_picked.duplicate():
+			if not Game.can_send(rid):
+				host.boss_picked.erase(rid)
+		sig = str([Game.boss["id"], Game.boss_busy(), Game.can_intercept(), Game.hours_left(Game.boss["attack_in"]), Game.boss_team_power(host.boss_picked)])
 	for rid in host.boss_picked:
 		sig += "|p%d" % int(rid)
 	for r in Game.residents:
@@ -115,16 +118,14 @@ func _rebuild() -> void:
 	var power := UIStyle.label(20, UIStyle.GOLD)
 	power.text = "战力 %s" % Game.boss_power_text()
 	col.add_child(power)
-	if Game.boss_timer_hidden():
-		col.add_child(UIStyle.chip("时间不明", UIStyle.MUTED))
-	else:
-		var stay := float(Game.boss.get("stay", 10 * Game.TICKS_PER_HOUR))
-		_timer = UIStyle.meter(stay, accent)
-		_timer.value = float(Game.boss.get("left", 0))
-		col.add_child(_timer)
-		var left := UIStyle.label(12, UIStyle.MUTED)
-		left.text = "还剩 %d 小时" % Game.hours_left(int(Game.boss["left"]))
-		col.add_child(left)
+	var remaining := int(Game.boss["attack_in"])
+	_timer = UIStyle.meter(float(Game.boss["stay"]), accent)
+	_timer.value = remaining
+	col.add_child(_timer)
+	var left := UIStyle.label(12, UIStyle.MUTED)
+	left.text = "距袭击 %d 小时 · 袭击后立即离开" % Game.hours_left(remaining)
+	col.add_child(left)
+	col.add_child(UIStyle.chip("未拦截时" + Game.boss_effect(), UIStyle.GOLD))
 	col.add_child(UIStyle.chip(_counter(), Color(0.75, 0.88, 1.0)))
 	if Game.boss_busy():
 		var busy := UIStyle.label(13, Color(0.8, 0.9, 1.0))
@@ -133,7 +134,7 @@ func _rebuild() -> void:
 		return
 	var key := Game.boss_power_key()
 	var need := maxi(1, int(Game.boss["power"]))
-	var pw: int = Game.team_power(host.boss_picked, key)
+	var pw := Game.boss_team_power(host.boss_picked)
 	var ratio := float(pw) / float(need)
 	var verdict := "还打不过"
 	var vcol := UIStyle.DANGER
@@ -143,11 +144,16 @@ func _rebuild() -> void:
 	elif ratio >= 0.82:
 		verdict = "能险胜"
 		vcol = UIStyle.GOLD
+	if Game.boss.get("kind") == "glitch":
+		var base := int(Game.boss.get("power_base", need))
+		need = int(base * 1.5)
+		verdict = "稳胜" if pw >= need else ("还打不过" if pw < int(base * 0.6) * 0.82 else "结果不确定")
+		vcol = UIStyle.GOLD
 	var meter := UIStyle.meter(float(need), vcol)
 	meter.value = float(pw)
 	col.add_child(meter)
 	var sum := UIStyle.label(12, vcol)
-	sum.text = "%s %d / %d · %s" % [_power_name(key), pw, need, verdict]
+	sum.text = "%s %d / %s · %s" % [_power_name(key), pw, Game.boss_power_text(), verdict]
 	col.add_child(sum)
 	var faces := GridContainer.new()
 	faces.columns = 8
@@ -157,14 +163,15 @@ func _rebuild() -> void:
 	for r in Game.residents:
 		faces.add_child(_face(r, key, need))
 	var send := UIStyle.make_button("出发（%d人）" % host.boss_picked.size(), accent, Vector2(140, 32))
-	send.disabled = host.boss_picked.is_empty()
+	send.disabled = host.boss_picked.is_empty() or not Game.can_intercept()
+	send.text = "出发（%d人，路程 1 小时）" % host.boss_picked.size() if Game.can_intercept() else "不足 1 小时，已来不及拦截"
 	send.pressed.connect(func() -> void: host.send_boss())
 	col.add_child(send)
 
 func _face(r, key: String, need: int) -> Button:
 	var rid := int(r.id)
 	var chosen: bool = host.boss_picked.has(rid)
-	var pwr: int = Game.battle_power(r, key)
+	var pwr := Game.boss_team_power([rid])
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(36, 36)

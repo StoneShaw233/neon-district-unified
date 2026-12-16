@@ -26,7 +26,7 @@ func refresh() -> void:
 	var st: Dictionary = Game.land_stats()
 	var sig := "%d|%d|%d|%d|%d|%d" % [
 		int(st["unlocked"]), int(st["free"]), int(st["ruins"]), int(st["cap"]),
-		Game.expansions, Game.money / 100]
+		Game.expansions, Game.money]
 	if sig == _sig:
 		return
 	_sig = sig
@@ -37,7 +37,7 @@ func _rebuild() -> void:
 		c.queue_free()
 	var st: Dictionary = Game.land_stats()
 	var head := UIStyle.label(13, UIStyle.MUTED)
-	head.text = "扩张街区：花声望与钱征地，可盖楼的格子变多"
+	head.text = "扩张街区：用资金征地，新地块清理后可建造"
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body.add_child(head)
 	_body.add_child(_stats_card(st))
@@ -95,7 +95,9 @@ func _expand_card(st: Dictionary, axis: String, title_fmt: String, subtitle: Str
 	# 达上限时只留一条原因，避免两句同义提示堆在一起。
 	if step > 0:
 		var gain := UIStyle.label(11, Color(0.75, 0.95, 0.8))
-		gain.text = "征地后：可建造格 +%d（需清废墟 €%d/格）" % [step * Game.unlocked_h, Game.RUIN_CLEAR_COST]
+		var area := Game.expand_area(axis)
+		var clearing := area * Game.RUIN_CLEAR_COST
+		gain.text = "新增 %d 格废墟 · 每格 €%d，可分批清理\n全部清理 €%s · 含征地共 €%s" % [area, Game.RUIN_CLEAR_COST, UIStyle.group(clearing), UIStyle.group(cost + clearing)]
 		gain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		col.add_child(gain)
 	# 已达上限时不再显示价格（置灰按钮上的价格只会误导），只留一条原因。
@@ -130,7 +132,7 @@ func _ruin_card(st: Dictionary) -> PanelContainer:
 	col.add_child(title)
 	if n <= 0:
 		var none := UIStyle.label(11, UIStyle.DIM)
-		none.text = "当前没有废墟 · 征地或让 Boss 拆楼后才会出现"
+		none.text = "当前没有废墟 · 新征土地需要清理后才能建造"
 		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		col.add_child(none)
 		return card
@@ -139,7 +141,6 @@ func _ruin_card(st: Dictionary) -> PanelContainer:
 		n, Game.RUIN_CLEAR_COST, UIStyle.group(n * Game.RUIN_CLEAR_COST)]
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(info)
-	var all_cost := n * Game.RUIN_CLEAR_COST
 	var btn := UIStyle.make_button("一键清完（最多清 %d 格）" % mini(n, Game.money / Game.RUIN_CLEAR_COST), Color(0.9, 0.7, 0.55), Vector2(0, 30))
 	btn.disabled = n <= 0 or Game.money < Game.RUIN_CLEAR_COST
 	btn.pressed.connect(func() -> void:

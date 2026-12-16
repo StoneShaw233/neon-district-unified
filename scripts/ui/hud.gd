@@ -99,7 +99,7 @@ func _ready() -> void:
 	EventBus.speed_changed.connect(_on_speed)
 	EventBus.star_up.connect(_on_star)
 	EventBus.board_changed.connect(_invalidate_pages)
-	EventBus.boss_changed.connect(_invalidate_pages)
+	EventBus.boss_changed.connect(_on_threat_changed)
 	EventBus.intro_boss.connect(_on_intro_boss)
 	EventBus.news_paper.connect(_on_news_paper)
 	EventBus.achievement_unlocked.connect(_on_achievement)
@@ -842,6 +842,7 @@ func _star_ratio() -> float:
 	var cur := {
 		"gigs": Game.gigs_done,
 		"bosses": Game.bosses_killed,
+		"handled": Game.threats_handled,
 		"rep": Game.rep,
 		"buildings": Game.buildings.size(),
 		"t5": Game.t5_gigs_done,
@@ -976,7 +977,7 @@ func _build_intro_warning() -> void:
 
 func _on_intro_boss(boss_name: String, hours: int, power: int) -> void:
 	_defer_visible_news()
-	_intro_body.text = "「%s」闯进街区，战力 %d。\n%d 小时后才会动手。第一下只让店停业，不会拆掉最后一栋。\n时间已暂停。" % [boss_name, power, hours]
+	_intro_body.text = "「%s」闯进街区，战力 %d。\n%d 小时后才会动手。未拦截会让一家店停业 4 小时，随后威胁离开。\n时间已暂停。" % [boss_name, power, hours]
 	_intro_warn.visible = true
 	_sync_modals()
 	if _menu != null:
@@ -1165,6 +1166,10 @@ func _on_achievement(_id: String, title: String, desc: String, money: int, rep: 
 	tw.tween_property(_head, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if _pages.has("build"):
 		_pages["build"].invalidate()
+
+func _on_threat_changed() -> void:
+	boss_picked.clear()
+	_invalidate_pages()
 
 func _invalidate_pages() -> void:
 	for id in ["gig", "threat", "people", "build", "armory", "cyber", "research", "combos", "ach", "expand", "business"]:

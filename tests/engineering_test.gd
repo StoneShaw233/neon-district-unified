@@ -21,6 +21,7 @@ func _fresh() -> void:
 	Game.star = 10
 
 func run(main) -> int:
+	_check_p0(main.hud)
 	_fresh()
 	var baseline: Dictionary = Game.to_state()
 	for edit in [
@@ -222,6 +223,83 @@ func run(main) -> int:
 	failures += await ground_suite.run(main)
 	print("ENGINEERING TOTAL: %d checks, %d failures" % [checks, failures])
 	return failures
+
+func _check_p0(hud) -> void:
+	_fresh()
+	Game.star = 1
+	Game.build("neon_noodle", 2, 2)
+	Game.tick = 5 * Game.TICKS_PER_DAY
+	for i in 32:
+		Game._try_random_boss()
+	Game._try_intro_boss()
+	_expect(Game.boss.is_empty(), "no threat before first successful gig")
+	Game.gigs_done = 2
+	Game._try_intro_boss()
+	_expect(Game.boss.get("intro", false) and Game.has_modal_pause(), "first threat pauses for tutorial")
+	hud._dismiss_intro()
+	var active := Game.to_state()
+	_expect(Game.from_state(active) and Game.to_state() == active, "warning survives save/load")
+	var cash := Game.money
+	for i in Game.BOSS_INTRO_GRACE_HOURS * Game.TICKS_PER_HOUR:
+		Game._tick_boss()
+	_expect(Game.boss.is_empty() and Game.is_hacked(Game.buildings[0]), "intro causes one temporary closure")
+	_expect(Game.money == cash and Game.bosses_killed == 0 and Game.threats_handled == 1 and Game.star == 3, "loss advances progress without victory rewards")
+	_expect(Game.from_state(Game.to_state()) and Game.threats_handled == 1, "handled count persists")
+	Game.tick += Game.BOSS_INTERVAL - 1
+	for i in 32:
+		Game._try_random_boss()
+	_expect(Game.boss.is_empty(), "three-day cooldown survives reload")
+	active.erase("last_threat_tick")
+	active.erase("threats_handled")
+	active["boss"]["intro_hits"] = 1
+	_expect(Game.from_state(active) and Game.boss.is_empty() and Game.threats_handled == 1, "legacy intro cannot hit twice")
+	_fresh()
+	Game.build("neon_mushroom", 0, 0)
+	_expect(Game.maxed_building_count() == 0, "decorations do not count as upgrades")
+	Game.build("neon_noodle", 2, 2)
+	Game.build("neon_bar", 4, 2)
+	Game._spawn_boss(ConfigDB.bosses[3])
+	Game.boss["target_bid"] = Game.buildings[1]["bid"]
+	Game.boss["attack_in"] = 1
+	_expect(not Game.dispatch_boss([Game.residents[0].id]), "reject team arriving after attack")
+	Game._tick_boss()
+	_expect(Game.boss.is_empty() and Game.buildings[1]["damaged"] and not Game.buildings[2]["damaged"], "swarm hits only once")
+	Game._spawn_boss(ConfigDB.bosses[0])
+	Game.boss["target_bid"] = Game.buildings[1]["bid"]
+	Game.boss["attack_in"] = 1
+	Game._tick_boss()
+	_expect(Game.buildings.size() == 3 and Game.ruins.is_empty(), "repeated damage never demolishes")
+	_fresh()
+	Game.build("weapon_shop", 0, 0)
+	Game.build("black_market", 2, 0)
+	Game.build("underground_clinic", 4, 0)
+	Game._spawn_boss(ConfigDB.bosses[0])
+	var team := [Game.residents[0].id]
+	var boosted := roundi(Game.team_power(team, "combat") * 1.15)
+	Game.boss["power"] = boosted
+	Game.boss["attack_in"] = Game.TICKS_PER_HOUR
+	hud.boss_picked.assign(team)
+	hud._pages["threat"].refresh()
+	var labels := _texts(hud._pages["threat"])
+	_expect(("%d / %d" % [boosted, boosted]) in labels and "距袭击 1 小时" in labels, "outlaw bonus and attack deadline shown")
+	_expect(Game.dispatch_boss(team), "allow arrival on last tick")
+	for i in Game.TICKS_PER_HOUR:
+		Game._tick_missions()
+		Game._tick_boss()
+	_expect(Game.bosses_killed == 1 and Game.threats_handled == 1 and not Game.residents[0].injured(Game.tick), "preview matches full victory on deadline")
+	_fresh()
+	Game.residents.clear()
+	Game.rep = 0
+	Game.tick = 6 * Game.TICKS_PER_DAY
+	Game._natural_immigration()
+	_expect(Game.residents.size() == 1, "empty district recovers without reputation")
+	_expect(Game.expand_area("x") == 30 and Game.expand_area("y") == 40 and not Game.expand_land("z"), "expansion axes and invalid input")
+	Game.expand_land("x")
+	hud._pages["expand"].refresh()
+	_expect("新增 44 格" in _texts(hud._pages["expand"]), "south preview uses expanded width")
+	var before := Game.ruins.size()
+	Game.expand_land("y")
+	_expect(Game.ruins.size() - before == 44, "actual south expansion matches preview")
 
 func _texts(node: Node) -> String:
 	if node.is_queued_for_deletion():

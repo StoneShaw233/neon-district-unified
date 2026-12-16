@@ -198,7 +198,7 @@ static func _hurt_team(game: Node, rids: Array, chance: float, ticks: int, with_
 
 # ---------------------------------------------------------------- 讨伐派遣
 static func dispatch_boss(game: Node, rids: Array) -> bool:
-	if game.boss.is_empty() or game.boss_busy():
+	if not game.can_intercept():
 		return false
 	var team: Array = game._clean_team(rids)
 	if team.is_empty():
@@ -219,11 +219,7 @@ static func _resolve_boss(game: Node, rids: Array, m: MissionRecord) -> void:
 	if game.boss.is_empty() or String(game.boss.get("id", "")) != String(m.boss_id):
 		EventBus.notice.emit("%s 赶到的时候人已经跑了" % game.team_names(rids))
 		return
-	var key = game.boss_power_key()
-	var pwr = game.team_power(rids, key, true)
-	# 法外狂徒激活时 Boss 战战力 +15%。
-	if game._combo_flags.has("outlaw"):
-		pwr = int(round(float(pwr) * float(game._combo_by_id("outlaw").get("boss_power_mult", 1.0))))
+	var pwr = game.boss_team_power(rids)
 	var need = maxi(1, int(game.boss["power"]))
 	var ratio = float(pwr) / float(need)
 	if ratio >= 0.82:
@@ -253,10 +249,8 @@ static func _resolve_boss(game: Node, rids: Array, m: MissionRecord) -> void:
 		if ratio < 1.0:
 			game._hurt_team(rids, 1.0, 140, false)
 		var nm = String(game.boss["name"])
-		game.boss = {}
-		EventBus.boss_changed.emit()
+		game.finish_threat()
 		EventBus.notice.emit("%s 解决了「%s」· €%d · 声望 +%d" % [game.team_names(rids), nm, pay, rp])
-		game._recalc_star()
 	else:
 		game._hurt_team(rids, 1.0, 180, false)
 		EventBus.notice.emit("%s 被「%s」打了回来，得去诊所或者等一会儿" % [game.team_names(rids), String(game.boss["name"])])

@@ -381,7 +381,7 @@ func _show_resident(rid: int) -> void:
 	_btn_del.visible = false
 	_btn_move.visible = false
 	_btn_rotate.visible = false
-	var can: bool = (not Game.boss.is_empty()) and (not Game.boss_busy()) and int(r.state) != Resident.State.AWAY and (not r.injured(Game.tick))
+	var can: bool = Game.can_intercept() and int(r.state) != Resident.State.AWAY and (not r.injured(Game.tick))
 	_btn_hunt.visible = not Game.boss.is_empty()
 	_btn_hunt.disabled = not can
 	# 转职门槛与后端一致：三星、资金、城内且未受伤。

@@ -13,7 +13,7 @@ var _graph_revision := -1
 
 const GW := 20
 const GH := 15
-## 逻辑网格上限（阶段 9）：开局区 20×15，随星级向东/向北扩张。
+## 逻辑网格上限（阶段 9）：开局区 20×15，随星级向东/向南扩张。
 const MAX_GW := 50
 const MAX_GH := 40
 ## 废墟清理与铺路费用（阶段 9）。
@@ -28,12 +28,10 @@ const MAX_SQUAD := 4
 
 ## Boss 从降临到第一次动手的间隔（小时）。
 ## 教学 Boss 要等玩家打完第一单，并且给足一个整天再动手。
-const BOSS_GRACE_HOURS := 3
+const BOSS_GRACE_HOURS := 12
 const BOSS_INTRO_GRACE_HOURS := 24
 const BOSS_INTRO_POWER := 200
-## 攻击间隔（小时）。原为 2，配合 10 小时存活期能打满 4 次，
-## 而 Lv1 建筑只扛 2 击，导致不干预就会被清空。
-const BOSS_ATTACK_GAP_HOURS := 3
+const BOSS_INTERVAL := 3 * TICKS_PER_DAY
 
 const PERIOD_NAMES: PackedStringArray = ["夜晚", "早晨", "下午", "傍晚"]
 const PERIOD_ICONS: PackedStringArray = ["🌙", "🌅", "☀️", "🌆"]
@@ -85,8 +83,8 @@ const STAR_REQS: Array = [
 		"text": "成功完成 1 次委托（部分成功不算）",
 	},
 	{
-		"star": 3, "gigs": 2, "bosses": 1, "rep": 0, "buildings": 0,
-		"text": "再完成 1 次委托，并讨伐 1 次赛博精神病",
+		"star": 3, "gigs": 2, "handled": 1, "rep": 0, "buildings": 0,
+		"text": "累计成功委托 2 次，并处理 1 次威胁",
 	},
 	{
 		"star": 4, "gigs": 25, "bosses": 5, "rep": 1500, "buildings": 10,
@@ -228,6 +226,8 @@ var event_name: String = ""
 var event_until: int = 0
 var gigs_done: int = 0
 var bosses_killed: int = 0
+var threats_handled := 0
+var last_threat_tick := 0
 var combos_found: Dictionary = {}
 var astar := AStarGrid2D.new()
 var rng := RandomNumberGenerator.new()
@@ -391,6 +391,8 @@ func _req_progress(req: Dictionary) -> String:
 	var parts := PackedStringArray()
 	if gigs_done < int(req.get("gigs", 0)):
 		parts.append("成功委托 %d/%d" % [gigs_done, int(req["gigs"])])
+	if threats_handled < int(req.get("handled", 0)):
+		parts.append("处理威胁 %d/%d" % [threats_handled, int(req["handled"])])
 	if bosses_killed < int(req.get("bosses", 0)):
 		parts.append("讨伐 %d/%d" % [bosses_killed, int(req["bosses"])])
 	if rep < int(req.get("rep", 0)):
@@ -544,7 +546,7 @@ func remove_bid(bid: int, refund: bool = true, leave_ruin: bool = false) -> void
 		for x in range(int(b["gx"]), int(b["gx"]) + s):
 			occupancy.erase(Vector2i(x, y))
 			_set_walk_solid(Vector2i(x, y), false)
-			# Boss 拆楼留下废墟（阶段 9）：不可建不可走，€200/格清理。
+			# 拆除时可选留下废墟（阶段 9）：不可建不可走，€200/格清理。
 			if leave_ruin:
 				ruins[Vector2i(x, y)] = true
 				_set_walk_solid(Vector2i(x, y), true)
@@ -798,6 +800,7 @@ func upgrade(bid: int) -> bool:
 	add_money(-cost)
 	b["level"] = int(b["level"]) + 1
 	layout_revision += 1
+	_recalc_star()
 	EventBus.notice.emit("「%s」升到 Lv%d" % [String(b["name"]), int(b["level"])])
 	return true
 
@@ -1112,6 +1115,8 @@ func to_state() -> Dictionary:
 		"speed": speed,
 		"gigs_done": gigs_done,
 		"bosses_killed": bosses_killed,
+		"threats_handled": threats_handled,
+		"last_threat_tick": last_threat_tick,
 		"event_kind": event_kind,
 		"event_name": event_name,
 		"event_until": event_until,
@@ -1161,6 +1166,8 @@ func from_state(data: Dictionary) -> bool:
 	speed = clampi(int(data.get("speed", 1)), 0, 3)
 	gigs_done = int(data.get("gigs_done", 0))
 	bosses_killed = int(data.get("bosses_killed", 0))
+	threats_handled = maxi(bosses_killed, int(data.get("threats_handled", 0)))
+	last_threat_tick = int(data.get("last_threat_tick", 0))
 	event_kind = String(data.get("event_kind", ""))
 	event_name = String(data.get("event_name", ""))
 	event_until = int(data.get("event_until", 0))
@@ -1218,6 +1225,20 @@ func from_state(data: Dictionary) -> bool:
 	var raw_boss = data.get("boss", {})
 	if raw_boss is Dictionary:
 		boss = raw_boss.duplicate(true)
+		# 旧版会在攻击后重置倒计时，已造成损失的来袭不能再打一次。
+		if not boss.is_empty() and not data.has("last_threat_tick"):
+			var elapsed := maxi(0, int(boss["stay"]) - int(boss["left"]))
+			last_threat_tick = maxi(0, tick - elapsed)
+			var old_warning := 24 if boss.get("intro", false) else 3
+			if _has_fid("netwatch_hub"):
+				old_warning += 4
+			if int(boss.get("intro_hits", 0)) > 0 or elapsed >= old_warning * TICKS_PER_HOUR:
+				boss = {}
+				threats_handled += 1
+			else:
+				boss["left"] = mini(int(boss["left"]), int(boss["attack_in"]))
+				boss["attack_in"] = boss["left"]
+				boss["stay"] = elapsed + int(boss["left"])
 	for raw_r in data.get("residents", []):
 		if raw_r is Dictionary:
 			residents.append(_resident_from(raw_r))
@@ -1268,6 +1289,8 @@ func _reset_play() -> void:
 	speed = 1
 	gigs_done = 0
 	bosses_killed = 0
+	threats_handled = 0
+	last_threat_tick = 0
 	event_kind = ""
 	event_name = ""
 	event_until = 0
@@ -1809,6 +1832,10 @@ func _seize_cheapest_building() -> void:
 
 ## 口碑迁入：每 4 天一次，满意度与声望够高就有人主动搬来（补上"做好就有回报"的正循环）。
 func _natural_immigration() -> void:
+	if residents.is_empty() and resident_cap() > 0:
+		_spawn_residents(1)
+		EventBus.notice.emit("新居民搬进了空街区，可以重新营业了")
+		return
 	if day() <= 1 or day() % IMMIGRATION_DAYS != 0:
 		return
 	if residents.size() >= resident_cap():
@@ -1851,6 +1878,8 @@ func _goal_value(check: String) -> float:
 			return float(count)
 		"satisfaction":
 			return _avg_satisfaction()
+		"handled":
+			return float(threats_handled)
 		"bosses":
 			return float(bosses_killed)
 		"star":
@@ -1976,8 +2005,13 @@ func expand_cost() -> int:
 
 ## 本次征地能拿到几格（受上限约束）。
 func expand_step_size(axis: String) -> int:
+	if axis not in ["x", "y"]:
+		return 0
 	var p := pending_land()
 	return mini(EXPAND_STEP, p.x if axis == "x" else p.y)
+
+func expand_area(axis: String) -> int:
+	return expand_step_size(axis) * (unlocked_h if axis == "x" else unlocked_w)
 
 func can_expand(axis: String) -> bool:
 	return expand_step_size(axis) > 0 and money >= expand_cost()
@@ -2009,7 +2043,7 @@ func expand_land(axis: String) -> bool:
 	_announced_pending = pending_land()
 	add_money(-cost)
 	EventBus.notice.emit("征得 %d 格土地（%s）· 全是废墟，清完才能盖楼" % [
-		gained, "东扩" if axis == "x" else "北扩"])
+		gained, "东扩" if axis == "x" else "南扩"])
 	EventBus.region_changed.emit(expansions)
 	return true
 
@@ -2148,13 +2182,14 @@ func _try_intro_boss() -> void:
 		return
 	if buildings.is_empty():
 		return
-	# 第一单还没真正成功、也还没到 2 星时，不把教学 Boss 放出来。
-	if gigs_done < 1 and star < 2:
+	if gigs_done < 1 or ConfigDB.bosses.is_empty():
 		return
 	_intro_boss_spawned = true
 	_spawn_boss(ConfigDB.bosses[0], BOSS_INTRO_GRACE_HOURS, true)
 
 func _try_random_boss() -> void:
+	if not _intro_boss_spawned or gigs_done < 1 or buildings.is_empty() or tick - last_threat_tick < BOSS_INTERVAL:
+		return
 	if not boss.is_empty() or boss_busy() or ConfigDB.bosses.is_empty():
 		return
 	if rng.randf() > 0.5:
@@ -2163,17 +2198,15 @@ func _try_random_boss() -> void:
 
 func _spawn_boss(src: Dictionary, grace_hours: int = BOSS_GRACE_HOURS, intro: bool = false) -> void:
 	boss = src.duplicate(true)
-	var stay_hours := grace_hours + 10 if intro else 10
-	boss["left"] = stay_hours * TICKS_PER_HOUR
-	boss["stay"] = boss["left"]
-	boss["attack_in"] = grace_hours * TICKS_PER_HOUR
-	# 网络监察中心：Boss 第一次动手推迟 4 小时。
+	last_threat_tick = tick
 	if _has_fid("netwatch_hub"):
-		boss["attack_in"] = int(boss["attack_in"]) + 4 * TICKS_PER_HOUR
+		grace_hours += 4
+	boss["attack_in"] = grace_hours * TICKS_PER_HOUR
+	boss["left"] = boss["attack_in"]
+	boss["stay"] = boss["left"]
 	boss["target_bid"] = _random_building_bid()
 	if intro:
 		boss["intro"] = true
-		boss["intro_hits"] = 0
 		boss["power"] = BOSS_INTRO_POWER
 	var kind := String(boss.get("kind", ""))
 	# 故障体战力开局随机，玩家看到的是区间而非真值 → 只能保守派最强队。
@@ -2186,17 +2219,22 @@ func _spawn_boss(src: Dictionary, grace_hours: int = BOSS_GRACE_HOURS, intro: bo
 		intro_warning = true
 		pause_for("intro")
 		EventBus.intro_boss.emit(String(boss["name"]), grace_hours, int(boss["power"]))
-	elif kind == "stealth":
-		# 潜行者隐藏倒计时，威胁栏不显示剩余时间。
-		EventBus.notice.emit("有人在暗处盯着街区…「%s」不知道什么时候动手" % String(boss["name"]))
 	else:
 		EventBus.notice.emit("赛博精神病「%s」闯进街区了，%d 小时后动手 · 去威胁栏派人" % [
 			String(boss["name"]), grace_hours])
 	EventBus.boss_changed.emit()
 
-## 潜行者的倒计时对玩家不可见。
-func boss_timer_hidden() -> bool:
-	return String(boss.get("kind", "")) == "stealth"
+func can_intercept() -> bool:
+	return not boss.is_empty() and not boss_busy() and int(boss.get("attack_in", 0)) >= TICKS_PER_HOUR
+
+func boss_team_power(rids: Array) -> int:
+	var power := team_power(rids, boss_power_key(), true)
+	if _combo_flags.has("outlaw"):
+		power = roundi(power * float(_combo_by_id("outlaw").get("boss_power_mult", 1.0)))
+	return power
+
+func boss_effect() -> String:
+	return "一家店停业 4 小时" if boss.get("intro", false) or boss.get("kind") == "hack" else "一栋建筑受损，收入减半"
 
 ## 讨伐该 Boss 该看哪路战力。
 ##   hack    黑客 —— 要网络对抗
@@ -2224,82 +2262,37 @@ func boss_power_text() -> String:
 func _tick_boss() -> void:
 	if boss.is_empty():
 		return
-	boss["left"] = int(boss["left"]) - 1
 	boss["attack_in"] = int(boss["attack_in"]) - 1
+	boss["left"] = boss["attack_in"]
 	if int(boss["attack_in"]) <= 0:
-		_boss_attack()
-		if not boss.is_empty():
-			boss["attack_in"] = BOSS_ATTACK_GAP_HOURS * TICKS_PER_HOUR
-	if not boss.is_empty() and int(boss["left"]) <= 0:
-		EventBus.notice.emit("「%s」逃脱了 · 声望 -20" % String(boss["name"]))
-		add_rep(-20)
-		boss = {}
-		EventBus.boss_changed.emit()
+		var result := _boss_attack()
+		finish_threat()
+		EventBus.notice.emit(result + " · 威胁已离开")
 
-func _boss_attack() -> void:
-	if boss.is_empty():
-		return
-	# 虫群同时铺开多处：一次打 2 栋，玩家没法靠抢修单点解决。
-	if String(boss.get("kind", "")) == "swarm":
-		_hit_one()
-		if not boss.is_empty():
-			_retarget_boss()
-			_hit_one()
-		if not boss.is_empty():
-			_retarget_boss()
-			EventBus.boss_changed.emit()
-		return
-	_hit_one()
-	if not boss.is_empty():
-		_retarget_boss()
-		EventBus.boss_changed.emit()
+func finish_threat() -> void:
+	boss = {}
+	threats_handled += 1
+	EventBus.boss_changed.emit()
+	_check_tutorial()
+	_recalc_star()
 
-func _hit_one() -> void:
-	if boss.is_empty():
-		return
-	var bid := int(boss.get("target_bid", -1))
-	var idx := index_of_bid(bid)
+func _boss_attack() -> String:
+	var idx := index_of_bid(int(boss.get("target_bid", -1)))
 	if idx < 0:
-		bid = _random_building_bid()
-		boss["target_bid"] = bid
-		idx = index_of_bid(bid)
-	if idx < 0:
-		return
+		return "没有可攻击的目标"
 	var b: Dictionary = buildings[idx]
-	if bool(boss.get("intro", false)) and buildings.size() <= 1:
-		EventBus.notice.emit("「%s」绕开了最后一栋店" % String(boss["name"]))
-		return
+	var name := String(b["name"])
 	if _resisted(b):
-		EventBus.notice.emit("「%s」没能破坏「%s」" % [String(boss["name"]), String(b["name"])])
-		return
-	if bool(boss.get("intro", false)) and int(boss.get("intro_hits", 0)) <= 0:
-		boss["intro_hits"] = 1
-		b["disabled_until"] = tick + 4 * TICKS_PER_HOUR
-		EventBus.notice.emit("「%s」让「%s」停业了 4 小时，店还在" % [String(boss["name"]), String(b["name"])])
-		return
-	if String(boss.get("kind", "")) == "hack":
-		b["disabled_until"] = tick + 4 * TICKS_PER_HOUR
-		EventBus.notice.emit("「%s」黑入了「%s」，店暂时关了" % [String(boss["name"]), String(b["name"])])
-	elif int(b["level"]) > 1:
-		b["level"] = int(b["level"]) - 1
-		EventBus.notice.emit("「%s」把「%s」打回 Lv%d" % [String(boss["name"]), String(b["name"]), int(b["level"])])
-	elif not bool(b.get("damaged", false)):
-		b["damaged"] = true
-		EventBus.notice.emit("「%s」砸坏了「%s」，收入掉一半 · 花 €%d 可修" % [
-			String(boss["name"]), String(b["name"]), REPAIR_COST])
-	else:
-		# 已受损的店不会一击消失：Boss 转去砸别家，给玩家留出抢修的余地。
-		# 全街都已受损时才真正拆除，避免出现无事可做的死循环。
-		var other := _undamaged_building_bid()
-		if other >= 0:
-			boss["target_bid"] = other
-			EventBus.notice.emit("「%s」懒得再砸废墟，转向了别家" % String(boss["name"]))
-			return
-		var nm := String(b["name"])
-		# 拆楼留下废墟（阶段 9）：不可建不可走，€200/格清理。
-		remove_bid(int(b["bid"]), false, true)
-		EventBus.notice.emit("「%s」把「%s」拆成废墟了 · €%d/格清理" % [
-			String(boss["name"]), nm, RUIN_CLEAR_COST])
+		return "「%s」抵挡了袭击" % name
+	if boss.get("intro", false) or boss.get("kind") == "hack":
+		b["disabled_until"] = maxi(int(b.get("disabled_until", 0)), tick + 4 * TICKS_PER_HOUR)
+		layout_revision += 1
+		return "「%s」停业 4 小时" % name
+	if b.get("damaged", false):
+		return "「%s」已受损，没有额外损失" % name
+	b["damaged"] = true
+	layout_revision += 1
+	return "「%s」受损，收入减半 · €%d 可修复" % [name, REPAIR_COST]
 
 func _resisted(b: Dictionary) -> bool:
 	var chance := 0.0
@@ -2414,6 +2407,7 @@ func _recalc_star() -> void:
 
 func _meets_req(req: Dictionary) -> bool:
 	return gigs_done >= int(req.get("gigs", 0)) \
+		and threats_handled >= int(req.get("handled", 0)) \
 		and bosses_killed >= int(req.get("bosses", 0)) \
 		and rep >= int(req.get("rep", 0)) \
 		and buildings.size() >= int(req.get("buildings", 0)) \
@@ -2426,7 +2420,7 @@ func maxed_building_count() -> int:
 	var n := 0
 	for b in buildings:
 		var max_lv := int(ConfigDB.get_facility(String(b["fid"])).get("max_level", 3))
-		if int(b["level"]) >= max_lv:
+		if max_lv > 1 and b["theme"] != "deco" and int(b["level"]) >= max_lv:
 			n += 1
 	return n
 
