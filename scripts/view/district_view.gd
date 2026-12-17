@@ -203,7 +203,7 @@ func _draw_ground() -> void:
 	if not grounding_enabled:
 		_draw_legacy_ground()
 		return
-	if placement_fid() != "":
+	if placement_fid() != "" or road_mode or clear_mode:
 		for x in Game.unlocked_w + 1:
 			var major := x % 4 == 0
 			draw_line(corner(float(x), 0.0), corner(float(x), float(Game.unlocked_h)),
@@ -545,6 +545,13 @@ func _pan_camera(delta: float) -> void:
 	_clamp_camera()
 
 func _clamp_camera() -> void:
+	if grounding_enabled:
+		var tile := uniso(camera.position)
+		var margin := 1.7
+		tile.x = clampf(tile.x, -margin, Game.unlocked_w + margin)
+		tile.y = clampf(tile.y, -margin, Game.unlocked_h + margin)
+		camera.position = iso(tile)
+		return
 	var min_c := corner(0.0, float(Game.unlocked_h))
 	var max_c := corner(float(Game.unlocked_w), 0.0)
 	var pad := 220.0

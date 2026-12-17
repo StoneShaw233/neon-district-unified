@@ -24,8 +24,8 @@ func _ready() -> void:
 	hud.view = world
 	hud.visible = false
 	var center: Vector2 = world.iso(Vector2(Game.unlocked_w * 0.5, Game.unlocked_h * 0.5))
-	camera.position = Vector2(center.x - 24.0, center.y + 46.0)
-	camera.zoom = Vector2(0.88, 0.88)
+	camera.position = Vector2(center.x, center.y - 12.0)
+	camera.zoom = Vector2(0.74, 0.74)
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = 8.0
 	# 自动化入口：--autostart 跳过主菜单直接开局（配合 --quit-after 空跑）；

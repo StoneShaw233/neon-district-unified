@@ -49,6 +49,8 @@ func run(main) -> int:
 	var surface = view._surface
 	surface.sync()
 	var rebuilds: int = surface.rebuilds
+	var city = surface._city
+	var revisions: int = city.revisions
 	for i in 5:
 		surface.sync()
 	_expect(surface.rebuilds == rebuilds, "stable floor does not rebuild every frame")
@@ -69,11 +71,31 @@ func run(main) -> int:
 	Game.clear_ruin(Vector2i(1, 2))
 	surface.sync()
 	_expect(surface.rebuilds == rebuilds + 4, "adding and clearing rubble refreshes floor")
+	_expect(city.revisions == revisions, "roads and ruins reuse the city backdrop")
+	_expect(surface.road_mask(Vector2i(0,0)) == 12, "perimeter streets connect to outside lanes")
+	var center := Vector2i(5, 8)
+	for mask in 16:
+		for i in 4:
+			var p: Vector2i = center + surface.DIRECTIONS[i]
+			if mask & (1 << i):
+				Game.roads[p] = true
+			else:
+				Game.roads.erase(p)
+		_expect(surface.road_mask(center) == mask, "road topology %d" % mask)
+	for direction in surface.DIRECTIONS:
+		Game.roads.erase(center+direction)
+	_expect(not Game.can_build_road(Vector2i(-1,1)) and not Game.can_build("neon_bar",Game.unlocked_w,3), "decorative streets unavailable for construction")
+	var perimeter := 2.0*(Game.unlocked_w+Game.unlocked_h+4*1.22)
+	_expect(city._route(0,1.22).is_equal_approx(city._route(perimeter,1.22)), "traffic loop closes")
 	Game.star = 2
 	var old_width := Game.unlocked_w
 	Game.expand_land("x")
 	surface.sync()
 	_expect(Game.unlocked_w > old_width and surface.tile_count == Game.unlocked_w * Game.unlocked_h, "purchased land enters continuous floor")
+	_expect(city.revisions == revisions+1 and city.extent == Vector2i(Game.unlocked_w,Game.unlocked_h), "city follows expansion")
+	_expect(Game.expand_land("y"), "south expansion")
+	surface.sync()
+	_expect(city.extent.y == Game.unlocked_h, "waterfront follows new southern edge")
 	state = Game.to_state()
 	Game.from_state(state)
 	surface.sync()

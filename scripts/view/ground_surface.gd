@@ -2,7 +2,14 @@ extends Node2D
 ## 连续地面批量网格；只在道路、废墟、土地或布局变化时重建，不逐帧录制数千块砖。
 const TW := 96.0
 const TH := 34.0
+const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
+var _city := preload("res://scripts/view/city_edge.gd").new()
 var _key: Array = []
+
+func _ready() -> void:
+	_city.show_behind_parent = true
+	add_child(_city)
+
 var _mesh: ArrayMesh
 var _vertices := PackedVector3Array()
 var _colors := PackedColorArray()
@@ -38,35 +45,28 @@ func _rebuild() -> void:
 	_vertices.clear()
 	_colors.clear()
 	tile_count = Game.unlocked_w * Game.unlocked_h
-	_build_border()
+	_city.resize_district(Game.unlocked_w, Game.unlocked_h)
 	for y in Game.unlocked_h:
 		for x in Game.unlocked_w:
 			var cell := Vector2i(x, y)
 			var variation := float(posmod(x * 41 + y * 71, 13) - 6) * 0.002
+			var at := Vector2(cell)
 			if Game.ruins.has(cell):
-				_quad(Vector2(cell), Vector2.ONE, Color("30303b").lightened(variation))
-				for i in 3:
-					var local := Vector2(float(posmod(x * 13 + i * 17, 70)) / 100.0 + 0.1, float(posmod(y * 23 + i * 19, 65)) / 100.0 + 0.1)
-					_quad(Vector2(cell) + local, Vector2(0.12, 0.09), Color("50515a"))
+				_quad(at, Vector2.ONE, Color("46373a").lightened(variation))
+				for i in 5:
+					var p := at + Vector2(0.1 + posmod(x*17+y*13+i*23,68)*0.01, 0.1 + posmod(y*19+i*37,71)*0.01)
+					var size := Vector2(0.21, 0.13) if i < 2 else Vector2(0.1, 0.07)
+					_quad(p, size, Color("211f29"))
+					_quad(p - Vector2.ONE*0.05, size, Color("79594a") if i == 1 else Color("5d5555"))
+				for d: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.UP, Vector2i.LEFT]:
+					if not Game.ruins.has(cell + d):
+						var mid := at + Vector2.ONE * 0.5 + Vector2(d)*0.46
+						var half := Vector2(d).orthogonal()*0.32
+						_line(_iso(mid-half), _iso(mid+half), 2.2, Color("cf8747"))
 			elif Game.roads.has(cell):
-				_quad(Vector2(cell), Vector2.ONE, Color("202733").lightened(variation))
-				for i in 2:
-					var local := Vector2(float(posmod(x * 13 + i * 31, 80)) / 100.0 + 0.1, float(posmod(y * 23 + i * 29, 80)) / 100.0 + 0.1)
-					_quad(Vector2(cell) + local, Vector2(0.035, 0.025), Color("343d4b"))
+				_road(cell, variation)
 			else:
-				for sy in 2:
-					for sx in 2:
-						var at := Vector2(cell) + Vector2(sx, sy) * 0.5
-						var shade := float(posmod(x * 19 + y * 31 + sx * 5 + sy * 3, 7) - 3) * 0.005
-						_quad(at, Vector2.ONE * 0.5, Color("353d4b").lightened(shade))
-						_line(_iso(at), _iso(at + Vector2(0.5, 0)), 0.55, Color("2d3440"))
-						_line(_iso(at), _iso(at + Vector2(0, 0.5)), 0.55, Color("2d3440"))
-				# 小型检修盖嵌在铺装里，建筑绘制在它上方。
-				if x % 6 == 2 and y % 6 == 2:
-					_quad(Vector2(cell) + Vector2(0.26, 0.26), Vector2(0.48, 0.48), Color("222c36"))
-					for slit in 4:
-						var at := Vector2(cell) + Vector2(0.31 + slit * 0.1, 0.32)
-						_line(_iso(at), _iso(at + Vector2(0, 0.34)), 1.0, Color("53606b"))
+				_pavement(cell, variation)
 	# 只沿真实道路与铺装交界描窄路沿；相邻道路不产生内部分割线。
 	for key in Game.roads:
 		var cell: Vector2i = key
@@ -92,7 +92,7 @@ func _rebuild() -> void:
 	var h := float(Game.unlocked_h)
 	var rim := [_iso(Vector2.ZERO), _iso(Vector2(w, 0)), _iso(Vector2(w, h)), _iso(Vector2(0, h)), _iso(Vector2.ZERO)]
 	for i in 4:
-		_line(rim[i], rim[i + 1], 1.0, Color("465263"))
+		_line(rim[i], rim[i + 1], 1.0, Color("728598"))
 	_mesh = ArrayMesh.new()
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -106,47 +106,92 @@ func _draw() -> void:
 	if _mesh != null:
 		draw_mesh(_mesh, null)
 
-func _build_border() -> void:
-	var w := float(Game.unlocked_w)
-	var h := float(Game.unlocked_h)
-	# 周边的低对比度路面属于世界坐标，不与屏幕背景产生不同的移动速度。
-	for band in range(6, 0, -1):
-		var margin := 0.65 + float(band) * 0.20
-		_quad(Vector2(-margin, -margin), Vector2(w + margin * 2, h + margin * 2), Color(0.025, 0.038, 0.05, 0.055))
-	var apron := 0.62
-	var top := PackedVector2Array([_iso(Vector2(-apron, -apron)), _iso(Vector2(w + apron, -apron)), _iso(Vector2(w + apron, h + apron)), _iso(Vector2(-apron, h + apron))])
-	# 14 像素低矮混凝土边缘，没有悬空支柱。
-	var down := Vector2(0, 14)
-	for i in [1, 2]:
-		var a := top[i]
-		var b := top[i + 1]
-		_polygon(PackedVector2Array([a, b, b + down, a + down]), Color("202a34") if i == 1 else Color("18232d"))
-		_line(a + down, b + down, 3.0, Color("101a24"))
-		_line(a + Vector2(0, 6), b + Vector2(0, 6), 1.0, Color("3b4854"))
-		var sections := maxi(1, int(a.distance_to(b) / 100))
-		for j in range(1, sections):
-			var at := a.lerp(b, float(j) / sections)
-			_line(at, at + down, 1.0, Color("111c27"))
-	_polygon(top, Color("303a44"))
-	# 整块街区共用一圈排水槽，位于可建造范围之外。
-	var drain := [_iso(Vector2(-0.20, -0.20)), _iso(Vector2(w + 0.20, -0.20)), _iso(Vector2(w + 0.20, h + 0.20)), _iso(Vector2(-0.20, h + 0.20))]
+# 位掩码依次代表东、南、西、北。外围大道是布景，不接入寻路。
+func road_mask(cell: Vector2i) -> int:
+	var mask := 0
 	for i in 4:
-		var a: Vector2 = drain[i]
-		var b: Vector2 = drain[(i + 1) % 4]
-		_line(a, b, 4.0, Color("17232e"))
-		_line(a + Vector2(0, -2), b + Vector2(0, -2), 0.7, Color("647079"))
-		var count := maxi(1, int(a.distance_to(b) / 12))
-		var normal := (b - a).normalized().orthogonal() * 1.5
-		for j in count:
-			var at := a.lerp(b, (float(j) + 0.5) / count)
-			_line(at - normal, at + normal, 1.1, Color("445361"))
-	# 少量安全标记与嵌入式边灯，避免整圈霓虹光框。
-	for x in range(2, int(w), 4):
-		var at := Vector2(float(x), h + 0.30)
-		_quad(at, Vector2(0.32, 0.16), Color("18242e"))
-		_quad(at + Vector2(0.025, 0.03), Vector2(0.25, 0.045), Color("78a5a1"))
-	for y in range(2, int(h), 4):
-		var at := Vector2(w + 0.3, float(y))
-		_quad(at, Vector2(0.16, 0.32), Color("17232d"))
-		for stripe in 3:
-			_quad(at + Vector2(0.025, float(stripe) * 0.10), Vector2(0.11, 0.045), Color("ad8d50"))
+		var neighbor: Vector2i = cell + DIRECTIONS[i]
+		if Game.roads.has(neighbor) or not Game.in_bounds(neighbor.x, neighbor.y):
+			mask |= 1 << i
+	return mask
+
+func _road(cell: Vector2i, variance: float) -> void:
+	var at := Vector2(cell)
+	var center := at + Vector2.ONE * 0.5
+	_quad(at, Vector2.ONE, Color("17212e").lightened(variance))
+	var mask := road_mask(cell)
+	if mask == 0:
+		_quad(at + Vector2.ONE * 0.35, Vector2.ONE * 0.30, Color("626358"))
+		_quad(at + Vector2.ONE * 0.41, Vector2.ONE * 0.18, Color("17212e"))
+		return
+	for i in 4:
+		if not (mask & (1 << i)):
+			continue
+		var d := Vector2(DIRECTIONS[i])
+		var side := d.orthogonal()
+		var next: Vector2i = cell + DIRECTIONS[i]
+		if not Game.in_bounds(next.x, next.y):
+			var edge := center+d*0.5
+			var delta := d*0.62
+			_polygon(PackedVector2Array([_iso(edge-side*0.5),_iso(edge+side*0.5),_iso(edge+side*0.5+delta),_iso(edge-side*0.5+delta)]),Color("192331"))
+			for stripe in range(-2,3):
+				var p := edge+side*stripe*0.15+d*0.13
+				_line(_iso(p),_iso(p+d*0.32),2.6,Color("97a7ac"))
+		if mask in [7,11,13,14,15]:
+			for j in range(-2, 3):
+				var stripe := center + d * 0.38 + side * j * 0.13
+				_line(_iso(stripe), _iso(stripe + d * 0.11), 2.1, Color("98abb0"))
+		else:
+			_line(_iso(center + d * 0.28), _iso(center + d * 0.5), 1.6, Color("d9ad65"))
+			for sign_value: int in [-1,1]:
+				var kerb := center + side * 0.421 * sign_value
+				_line(_iso(kerb), _iso(kerb + d * 0.5), 0.85, Color("526375"))
+	if mask in [1,2,4,8]:
+		var stop: Vector2 = {1:Vector2.LEFT,2:Vector2.UP,4:Vector2.RIGHT,8:Vector2.DOWN}[mask]
+		var end := center + stop * 0.28
+		_line(_iso(end-stop.orthogonal()*0.28), _iso(end+stop.orthogonal()*0.28), 2.4, Color("a6b8bf"))
+
+func _pavement(cell: Vector2i, variance: float) -> void:
+	var at := Vector2(cell)
+	var seed_value := posmod(cell.x * 17 + cell.y * 43 + cell.x * cell.y * 11, 97)
+	var shade := Color("333e50").lightened(variance)
+	if (cell.x / 4 + cell.y / 3) % 2 == 0:
+		shade = shade.lerp(Color("263849"), 0.34)
+	_quad(at, Vector2.ONE, shade)
+	for d: Vector2 in [Vector2.RIGHT, Vector2.DOWN]:
+		var major := cell.y % 4 == 0 if d.x > 0 else cell.x % 4 == 0
+		_line(_iso(at), _iso(at+d), 1.4 if major else 0.8, Color("1f2b3a") if major else Color("293545"))
+		if major:
+			_line(_iso(at)+Vector2.DOWN, _iso(at+d)+Vector2.DOWN, 0.7, Color("485566"))
+			if seed_value % 3 == 0:
+				_line(_iso(at+d*0.1), _iso(at+d*0.25), 1.6, Color("778084"))
+	if seed_value % 13 == 4:
+		_quad(at+Vector2.ONE*0.21, Vector2.ONE*0.58, Color("485667"))
+		_quad(at+Vector2.ONE*0.24, Vector2.ONE*0.52, Color("1d2934"))
+		for slit in 6:
+			var a := at + Vector2(0.31+slit*0.075, 0.29)
+			_line(_iso(a), _iso(a+Vector2.DOWN*0.42), 1.5, Color("455567"))
+	elif seed_value % 9 == 3:
+		_quad(at+Vector2(0.13,0.17), Vector2(0.68,0.51), Color("293646"))
+		_quad(at+Vector2(0.16,0.20), Vector2(0.62,0.45), Color("3d4857"))
+		for bolt: Vector2 in [Vector2(0.21,0.25), Vector2(0.66,0.54)]:
+			_quad(at+bolt, Vector2.ONE*0.055, Color("182432"))
+	elif seed_value % 5 == 0:
+		for i in 4:
+			var p := _iso(at + Vector2(0.4,0.5)) + Vector2(posmod(seed_value*i,16)-8,i*2)
+			_line(p,p+Vector2(4+seed_value%12,0),1.2,Color("405366"))
+	# 沿街门前的灯光只落在空地上，随店铺搬迁更新。
+	for d: Vector2i in [Vector2i.LEFT,Vector2i.UP]:
+		var bid := Game.bid_at(cell+d)
+		if bid < 0:
+			continue
+		var b: Dictionary = Game.buildings[Game.index_of_bid(bid)]
+		if b.theme == "deco":
+			continue
+		var tint := ConfigDB.theme_color(b.theme, "neon")
+		var near := at + Vector2.ONE*0.5 + Vector2(d)*0.5
+		var tangent := Vector2(d).orthogonal()
+		for i in 5:
+			var p := near - Vector2(d)*(0.055+i*0.115)
+			var span := tangent*(0.48-i*0.05)
+			_line(_iso(p-span), _iso(p+span), 3.9, Color(tint, 0.17-i*0.03))
