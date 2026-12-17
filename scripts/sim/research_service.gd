@@ -26,7 +26,7 @@ static func start_research(game: Node, line_id: String) -> bool:
 	if not game.can_start_research(line_id):
 		return false
 	var line: Dictionary = ConfigDB.research_lines[line_id]
-	game.add_money(-int(line["cost"]))
+	game.add_money(-int(line["cost"]), "研究")
 	var total := ceili(float(int(line.hours) * game.TICKS_PER_HOUR) / game.research_speed_mult())
 	game.research[line_id] = {"left": total, "total": total, "rids": []}
 	EventBus.notice.emit("开始研究「%s」· €%d · 预计 %d 小时" % [

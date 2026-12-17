@@ -150,7 +150,9 @@ static func dispatch_gig(game: Node, uid: int, rids: Array) -> bool:
 	game.gig_board.remove_at(found)
 	for rid in team:
 		game.resident_by_id(int(rid)).pull_off_street()
-	var left_ticks := gig_duration(game, team, gig)
+	var quote := gig_preview(game, team, gig)
+	var left_ticks := int(quote.ticks)
+	gig["quote"] = quote
 	game.missions.append(MissionRecord.new({
 		"rids": team,
 		"kind": "gig",
@@ -175,7 +177,10 @@ static func _resolve_mission(game: Node, m: MissionRecord) -> void:
 		var r = game.resident_by_id(int(rid))
 		if r != null:
 			r.state = Resident.State.IDLE
-	if String(m["kind"]) == "boss":
+	if m.kind == "errand":
+		game.add_money(game.ERRAND_PAY, "基础跑腿")
+		EventBus.notice.emit("跑腿完成 · €%d" % game.ERRAND_PAY)
+	elif String(m["kind"]) == "boss":
 		game._resolve_boss(team, m)
 	else:
 		game._resolve_gig(team, m["gig"])
@@ -201,7 +206,7 @@ static func gig_preview(game: Node, rids: Array, gig: Dictionary) -> Dictionary:
 	return {"pay": pay, "rep": rep_gain, "ratio": ratio, "grade": outcome, "ticks": gig_duration(game, rids, gig)}
 
 static func _resolve_gig(game: Node, rids: Array, gig: Dictionary) -> void:
-	var result := gig_preview(game, rids, gig)
+	var result: Dictionary = gig.quote if gig.has("quote") else gig_preview(game, rids, gig)
 	var pay: int = result.pay
 	var rep_gain: int = result.rep
 	var ratio: float = result.ratio
@@ -219,13 +224,13 @@ static func _resolve_gig(game: Node, rids: Array, gig: Dictionary) -> void:
 			game.elite_gigs_done += 1
 		game._award_junk(1)
 	elif ratio >= 0.5:
-		game._hurt_team(rids, 0.25, 140)
+		game._hurt_team(rids, 0.2, 140)
 		game._grant_team_xp(rids, 10)
 	else:
 		game._hurt_team(rids, 0.5, 180)
 		game._grant_team_xp(rids, 5)
 	if pay > 0:
-		game.add_money(pay)
+		game.add_money(pay, "委托")
 	game.add_rep(rep_gain)
 	EventBus.notice.emit("%s「%s」%s · €%d · 声望 %+d" % [game.team_names(rids), String(gig["name"]), outcome, pay, rep_gain])
 	game._recalc_star()
@@ -270,7 +275,7 @@ static func _resolve_boss(game: Node, rids: Array, m: MissionRecord) -> void:
 		# 故障体掉落翻倍，补偿它战力不可预测的风险。
 		if String(game.boss.get("kind", "")) == "glitch":
 			pay *= 2
-		game.add_money(pay)
+		game.add_money(pay, "威胁奖励")
 		game.add_rep(rp)
 		game.bosses_killed += 1
 		for rid in rids:

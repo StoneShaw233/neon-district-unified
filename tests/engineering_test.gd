@@ -23,6 +23,7 @@ func _fresh() -> void:
 func run(main) -> int:
 	_check_p0(main.hud)
 	_check_p1(main.hud)
+	_check_p2()
 	_fresh()
 	var baseline: Dictionary = Game.to_state()
 	for edit in [
@@ -43,6 +44,9 @@ func run(main) -> int:
 	var active: Dictionary = Game.to_state()
 	_expect(Game.missions[0] is Mission, "runtime missions have typed records")
 	_expect(Game.from_state(active) and Game.to_state() == active, "active typed mission survives save roundtrip")
+	var bad_quote := active.duplicate(true)
+	bad_quote.missions[0].gig.quote.pay = "bad"
+	_expect(not Game.from_state(bad_quote), "invalid dispatch quote rejected")
 	var duplicate: Dictionary = active.duplicate(true)
 	duplicate["missions"].append(duplicate["missions"][0].duplicate(true))
 	_expect(Save.migrate(duplicate).is_empty(), "same resident cannot belong to two missions")
@@ -224,6 +228,59 @@ func run(main) -> int:
 	failures += await ground_suite.run(main)
 	print("ENGINEERING TOTAL: %d checks, %d failures" % [checks, failures])
 	return failures
+
+func _check_p2() -> void:
+	Game.new_game()
+	Game.set_speed(0)
+	Game.build("neon_noodle", 2, 2)
+	var paid := Game.payout(Game.residents[0], 0)
+	var bid := int(Game.buildings[0].bid)
+	Game.remove_bid(bid)
+	var book: Dictionary = Game.ledger.back()
+	_expect(Game.lifetime_income == paid and book.flows["拆除退款"] == 200, "refund excluded from earnings")
+	_expect(book.shops[str(bid)].amount == paid, "demolition retains history")
+	Game.star = 3
+	Game.build("corp_office", 4, 2)
+	Game._office_income()
+	_expect(book.flows["办公室"] == 18 and Game.consumer_income == paid, "fixed income separate from sales")
+	Game.expand_land("x")
+	Game.clear_ruin(Vector2i(20,0))
+	_expect(book.flows["征地"] == -1600 and book.flows["废墟清理"] == -25, "expansion and clearing separate")
+	var net := 0
+	for value in book.flows.values():
+		net += int(value)
+	_expect(net == Game.money - Game.opening_cash, "cash reconciles")
+	for i in 8:
+		Game.tick = (i + 1) * Game.TICKS_PER_DAY - 1
+		Game._tick()
+	_expect(Game.ledger.size() == 7 and Game.ledger.front().day == 3, "seven day retention")
+	var saved := Game.to_state()
+	_expect(Game.from_state(JSON.parse_string(JSON.stringify(saved))) and Game.ledger.size() == 7, "ledger JSON roundtrip")
+	saved.ledger.back().flows["建造"] = "broken"
+	_expect(not Game.from_state(saved), "reject malformed flow")
+	Game.new_game()
+	Game.residents[0].injured_until = 60
+	_expect(not Game.dispatch_errand(Game.residents[0].id), "injured cannot run errand")
+	var rid: int = Game.residents[1].id
+	_expect(Game.dispatch_errand(rid) and not Game.can_send(rid), "errand occupies one resident")
+	for i in 239:
+		Game._tick_missions()
+	_expect(Game.money == 5000 and not Game.errand_available(), "no early payment")
+	Game._tick_missions()
+	_expect(Game.money == 5150 and Game.can_send(rid) and Game.ledger.back().flows["基础跑腿"] == 150, "errand settles once after 12 hours")
+
+	var offer: Dictionary = Game.gig_board[0]
+	var crew := [Game.residents[1].id, Game.residents[2].id, Game.residents[3].id, Game.residents[4].id]
+	var preview := Game.MissionService.gig_preview(Game, crew, offer)
+	var before := Game.money
+	Game.dispatch_gig(offer.uid, crew)
+	for person in Game.residents:
+		for stat in person.stats:
+			person.stats[stat] = 1
+	_expect(Game.from_state(JSON.parse_string(JSON.stringify(Game.to_state()))), "locked payout survives disk format")
+	for i in preview.ticks:
+		Game._tick_missions()
+	_expect(Game.money == before + preview.pay and Game.ledger.back().flows["委托"] == preview.pay, "dispatch forecast paid and recorded despite power change")
 
 func _check_p1(hud) -> void:
 	_fresh()

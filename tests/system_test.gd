@@ -523,7 +523,7 @@ func selftest_buildings() -> int:
 		print("BUILDINGS FAIL: %d 项失败" % fails)
 	return fails
 
-## 自动化自检（压力与后果）：不满搬走 / 破产抵押 / 口碑迁入 / 存档。
+## 自动化自检（压力与后果）：不满搬走 / 零资金恢复 / 口碑迁入 / 存档。
 func selftest_adverse() -> int:
 	var fails := 0
 	# 1) 长期不满 → 搬走（只让 0 号居民不满，其余保持满意）。
@@ -556,22 +556,21 @@ func selftest_adverse() -> int:
 	if int(r1.unhappy_days) != 0:
 		print("STAGE_A FAIL: 满意后计数未清零")
 		fails += 1
-	# 2) 破产：第 1 天扣声望，第 3 天抵押最便宜的建筑。
+	# 2) 零资金无建筑，靠免费跑腿重建面馆。
 	Game.new_game()
-	if not Game.build("neon_noodle", 2, 2):
-		print("STAGE_A FAIL: 建面馆失败")
-		fails += 1
-	Game.rep = 500
 	Game.money = 0
-	var b_before := Game.buildings.size()
-	Game._check_bankruptcy()
-	if Game.rep != 500 - Game.BROKE_REP_PENALTY or Game.buildings.size() != b_before or Game._broke_days != 1:
-		print("STAGE_A FAIL: 破产第 1 天 rep=%d b=%d" % [Game.rep, Game.buildings.size()])
-		fails += 1
-	Game._check_bankruptcy()
-	Game._check_bankruptcy()
-	if Game.buildings.size() != b_before - 1 or Game.money <= 0 or Game._broke_days != 0:
-		print("STAGE_A FAIL: 抵押未生效 b=%d money=%d" % [Game.buildings.size(), Game.money])
+	var rid: int = Game.residents[0].id
+	for i in 3:
+		if not Game.dispatch_errand(rid) or Game.dispatch_errand(Game.residents[1].id):
+			print("STAGE_A FAIL: errand dispatch")
+			fails += 1
+		if not Game.from_state(Game.to_state()):
+			print("STAGE_A FAIL: errand save")
+			fails += 1
+		for t in Game.TICKS_PER_DAY / 2:
+			Game._tick_missions()
+	if Game.money != 450 or Game.gigs_done != 0 or not Game.build("neon_noodle", 2, 2):
+		print("STAGE_A FAIL: no cash recovery")
 		fails += 1
 	# 3) 口碑迁入：满意度 ≥60 且声望足够，每 4 天来人。
 	# 注意 day() = tick / TICKS_PER_DAY + 1，所以第 4 天对应 tick = 3 × 480。
@@ -603,16 +602,15 @@ func selftest_adverse() -> int:
 	if Game.residents.size() != pop_low:
 		print("STAGE_A FAIL: 低满意不该迁入")
 		fails += 1
-	# 4) 存档往返：不满天数与破产天数。
+	# 4) 存档往返：不满天数。
 	Game.residents[0].unhappy_days = 2
-	Game._broke_days = 1
 	var state := Game.to_state()
 	Game.from_state(state)
-	if int(Game.residents[0].unhappy_days) != 2 or Game._broke_days != 1:
-		print("STAGE_A FAIL: 存档往返 unhappy=%d broke=%d" % [int(Game.residents[0].unhappy_days), Game._broke_days])
+	if int(Game.residents[0].unhappy_days) != 2:
+		print("STAGE_A FAIL: 存档往返 unhappy=%d" % [int(Game.residents[0].unhappy_days)])
 		fails += 1
 	if fails == 0:
-		print("STAGE_A PASS: 不满搬走/清零/破产抵押/口碑迁入/存档正常")
+		print("STAGE_A PASS: 不满搬走/清零/零资金恢复/口碑迁入/存档正常")
 	else:
 		print("STAGE_A FAIL: %d 项失败" % fails)
 	return fails

@@ -17,7 +17,7 @@ const GH := 15
 const MAX_GW := 32
 const MAX_GH := 24
 ## 废墟清理与铺路费用（阶段 9）。
-const RUIN_CLEAR_COST := 200
+const RUIN_CLEAR_COST := 25
 const ROAD_COST := 50
 const TICKS_PER_DAY := 480
 const TICKS_PER_PERIOD := 120
@@ -47,11 +47,11 @@ const JOB_CHANGE_STAR := 3
 const JOB_CHANGE_COST := 1500
 const JUNK_SELL_PRICE := 50
 const RESEARCH_SERVER_SPEED := 0.2
-## 压力与后果（阶段 A）：连续不满 3 天搬走；破产每天扣声望、第 3 天抵押建筑；
+## 连续不满 3 天搬走。
 ## 每 4 天检查一次口碑迁入（满意度 ≥60 且声望 ≥300）。
 const UNHAPPY_LEAVE := 3
-const BROKE_REP_PENALTY := 30
-const BROKE_SELL_DAYS := 3
+const ERRAND_PAY := 150
+const ERRAND_HOURS := 12
 const IMMIGRATION_DAYS := 4
 const IMMIGRATION_REP := 300
 ## 城市扩张系统（阶段 D）：地价 + 城区投资。
@@ -165,7 +165,7 @@ var research_done: Array = []
 ## 已购买的土地，受当前星级限制。
 var unlocked_w: int = GW
 var unlocked_h: int = GH
-## 废墟与道路（阶段 9）：cell -> true。废墟不可建不可走，€200/格清理；道路 €50/格。
+## 废墟与道路（阶段 9）：cell -> true。废墟不可建不可走，€25/格清理；道路 €50/格。
 var ruins: Dictionary = {}
 var roads: Dictionary = {}
 var consumer_income := 0
@@ -214,8 +214,7 @@ var _combo_flags: Dictionary = {}
 var _combo_members: Dictionary = {}
 var _intro_boss_spawned := false
 var _low_sat_day := 0
-## 压力系统：破产连续天数（连续 3 天没钱 → 抵押最便宜的建筑）。
-var _broke_days := 0
+var ledger: Array = []
 ## 新手引导：已完成的目标 id（引导链路按 data/tutorial.json 顺序推进）。
 var _tutorial_done: Dictionary = {}
 ## 成就统计（阶段 C）：累计收入 / 清理废墟 / 安装义体次数 + 已解锁成就。
@@ -286,6 +285,7 @@ func _tick() -> void:
 	tick += 1
 	if tick % TICKS_PER_DAY == 0:
 		opening_cash = money
+		_today_book()
 		for b in buildings:
 			b["yesterday_income"] = b["today_income"]
 			b["yesterday_visits"] = b["today_visits"]
@@ -315,9 +315,8 @@ func _tick() -> void:
 func _on_period() -> void:
 	var p := period()
 	if p == 1:
-		# 压力系统：不满会搬走 · 破产有后果 · 口碑带来迁入。
+		# 低满意度影响迁出，口碑影响迁入。
 		_morning_mood()
-		_check_bankruptcy()
 		_natural_immigration()
 		if gigs_blocked():
 			EventBus.notice.emit("数据风暴还没停，今天没有新委托")
@@ -497,7 +496,7 @@ func build(fid: String, gx: int, gy: int, rot: int = 0) -> bool:
 		return false
 	var f: Dictionary = ConfigDB.get_facility(fid)
 	var s := int(f["size"])
-	add_money(-facility_cost(f))
+	add_money(-facility_cost(f), "建造")
 	# 建筑压在道路上时，道路被覆盖移除。
 	for y in range(gy, gy + s):
 		for x in range(gx, gx + s):
@@ -526,14 +525,14 @@ func remove_bid(bid: int, refund: bool = true, leave_ruin: bool = false) -> void
 		for x in range(int(b["gx"]), int(b["gx"]) + s):
 			occupancy.erase(Vector2i(x, y))
 			_set_walk_solid(Vector2i(x, y), false)
-			# 拆除时可选留下废墟（阶段 9）：不可建不可走，€200/格清理。
+			# 拆除时可选留下废墟（阶段 9）：不可建不可走，€25/格清理。
 			if leave_ruin:
 				ruins[Vector2i(x, y)] = true
 				_set_walk_solid(Vector2i(x, y), true)
 	buildings.remove_at(idx)
 	_reindex_occupancy()
 	if refund:
-		add_money(int(int(b["cost"]) * 0.5))
+		add_money(int(int(b["cost"]) * 0.5), "拆除退款")
 	_region_dirty = true
 	_combo_of.erase(bid)
 	_scan_combos()
@@ -574,7 +573,7 @@ func clear_ruin(cell: Vector2i) -> bool:
 	ruins.erase(cell)
 	_set_walk_solid(cell, false)
 	ruins_cleared += 1
-	add_money(-RUIN_CLEAR_COST)
+	add_money(-RUIN_CLEAR_COST, "废墟清理")
 	return true
 
 func is_road(cell: Vector2i) -> bool:
@@ -588,7 +587,7 @@ func build_road(cell: Vector2i) -> bool:
 	if not can_build_road(cell):
 		return false
 	roads[cell] = true
-	add_money(-ROAD_COST)
+	add_money(-ROAD_COST, "铺路")
 	return true
 
 ## 道路移速：正常 ×1.4；酸雨期间取消道路加成并整体 ×0.7。
@@ -623,7 +622,7 @@ func _office_income() -> void:
 		var mult := level_mult(int(b["level"])) * region_mult_for(idx)
 		var pay := int(round(float(b["base_income"]) * mult))
 		if pay > 0:
-			add_money(pay)
+			add_money(pay, "办公室", b)
 			b["today_income"] += pay
 			b["income_acc"] = int(b.get("income_acc", 0)) + pay
 
@@ -723,7 +722,7 @@ func upgrade(bid: int) -> bool:
 	if cost < 0 or money < cost:
 		return false
 	var b: Dictionary = buildings[index_of_bid(bid)]
-	add_money(-cost)
+	add_money(-cost, "升级")
 	b["level"] = int(b["level"]) + 1
 	layout_revision += 1
 	_recalc_star()
@@ -739,7 +738,7 @@ func repair(bid: int) -> bool:
 		return false
 	if money < REPAIR_COST:
 		return false
-	add_money(-REPAIR_COST)
+	add_money(-REPAIR_COST, "维修")
 	b["damaged"] = false
 	layout_revision += 1
 	EventBus.notice.emit("修好了「%s」" % String(b["name"]))
@@ -1013,6 +1012,7 @@ func new_game() -> void:
 	money = 100000
 	_setup_start_town()
 	money = 5000
+	_today_book()
 	_spawn_residents(8)
 	_fill_gigs(board_capacity())
 	_emit_world()
@@ -1063,7 +1063,7 @@ func to_state() -> Dictionary:
 		"unlocked_h": unlocked_h,
 		"elite_gigs_done": elite_gigs_done,
 		"consumer_income": consumer_income,
-		"broke_days": _broke_days,
+		"ledger": ledger.duplicate(true),
 		"tutorial": _tutorial_done.duplicate(),
 		"lifetime_income": lifetime_income,
 		"ruins_cleared": ruins_cleared,
@@ -1123,7 +1123,11 @@ func from_state(data: Dictionary) -> bool:
 	unlocked_h = clampi(int(data.get("unlocked_h", GH)), GH, MAX_GH)
 	consumer_income = int(data.get("consumer_income", 0))
 	elite_gigs_done = int(data.get("elite_gigs_done", 0))
-	_broke_days = int(data.get("broke_days", 0))
+	ledger = data.get("ledger", []).duplicate(true)
+	if not data.has("ledger"):
+		var book := _today_book()
+		book.partial = true
+		book.flows["旧档净额"] = money - opening_cash
 	_tutorial_done.clear()
 	for gid in data.get("tutorial", {}).keys():
 		for goal in ConfigDB.tutorial_steps:
@@ -1149,7 +1153,12 @@ func from_state(data: Dictionary) -> bool:
 			buildings.append(_coerce_building(raw))
 	for raw_g in data.get("gig_board", []):
 		if raw_g is Dictionary:
-			gig_board.append(raw_g.duplicate(true))
+			var offer: Dictionary = raw_g.duplicate(true)
+			for template in ConfigDB.gig_templates:
+				if template.id == offer.id:
+					offer.pay = int(template.pay)
+					break
+			gig_board.append(offer)
 	for raw_m in data.get("missions", []):
 		if raw_m is Dictionary:
 			missions.append(MissionRecord.new(raw_m))
@@ -1231,7 +1240,7 @@ func _reset_play() -> void:
 	_next_gig_uid = 1
 	_intro_boss_spawned = false
 	_low_sat_day = 0
-	_broke_days = 0
+	ledger.clear()
 	_tutorial_done.clear()
 	lifetime_income = 0
 	opening_cash = 5000
@@ -1256,7 +1265,9 @@ func _emit_world() -> void:
 	EventBus.time_changed.emit(day(), period())
 
 func _coerce_building(raw: Dictionary) -> Dictionary:
-	return BuildingRecord.new(raw).to_state()
+	var b := BuildingRecord.new(raw).to_state()
+	b.base_income = int(ConfigDB.get_facility(b.fid).income)
+	return b
 
 func _resident_state(r) -> Dictionary:
 	var path_out: Array = []
@@ -1327,9 +1338,25 @@ func _resident_from(d: Dictionary):
 
 # ---------------------------------------------------------------- 经济
 
-func add_money(v: int) -> void:
+func _today_book() -> Dictionary:
+	if ledger.is_empty() or int(ledger.back().day) != day():
+		ledger.append({"day": day(), "flows": {}, "shops": {}, "partial": false})
+		if ledger.size() > 7:
+			ledger.pop_front()
+	return ledger.back()
+
+func add_money(v: int, category := "其他", shop: Dictionary = {}) -> void:
+	if v == 0:
+		return
+	var book := _today_book()
+	book.flows[category] = int(book.flows.get(category, 0)) + v
+	if not shop.is_empty():
+		var key := str(int(shop.bid))
+		var row: Dictionary = book.shops.get(key, {"fid": shop.fid, "amount": 0})
+		row.amount = int(row.amount) + v
+		book.shops[key] = row
 	money += v
-	if v > 0:
+	if v > 0 and category != "拆除退款":
 		lifetime_income += v
 	EventBus.money_changed.emit(money)
 
@@ -1371,7 +1398,7 @@ func payout(r, idx: int) -> int:
 		amount = int(round(float(amount) * rng.randf_range(0.3, 3.0)))
 	if amount > 0:
 		consumer_income += amount
-		add_money(amount)
+		add_money(amount, "居民消费", buildings[idx])
 	var b: Dictionary = buildings[idx]
 	b["today_visits"] += 1
 	b["today_income"] += amount
@@ -1561,7 +1588,7 @@ func change_job(rid: int, new_job_id: String) -> bool:
 	var job: Dictionary = ConfigDB.jobs.get(new_job_id, {})
 	if job.is_empty() or new_job_id == r.job_id:
 		return false
-	add_money(-JOB_CHANGE_COST)
+	add_money(-JOB_CHANGE_COST, "转职")
 	r.job_id = new_job_id
 	r.job_name = String(job["name"])
 	r.power_key = String(job["power"])
@@ -1582,7 +1609,7 @@ func buy_weapon(wid: String) -> bool:
 	if not can_buy_weapon(wid):
 		return false
 	var w: Dictionary = ConfigDB.weapons[wid]
-	add_money(-weapon_price(wid))
+	add_money(-weapon_price(wid), "武器")
 	warehouse[wid] = int(warehouse.get(wid, 0)) + 1
 	EventBus.notice.emit("购入「%s」，已入库" % String(w["name"]))
 	return true
@@ -1626,7 +1653,7 @@ func buy_implant(wid: String) -> bool:
 	if not can_buy_implant(wid):
 		return false
 	var cw: Dictionary = ConfigDB.cyberware[wid]
-	add_money(-int(cw["price"]))
+	add_money(-int(cw["price"]), "义体")
 	warehouse[wid] = int(warehouse.get(wid, 0)) + 1
 	EventBus.notice.emit("购入义体「%s」，已入库" % String(cw["name"]))
 	return true
@@ -1731,40 +1758,6 @@ func _morning_mood() -> void:
 		EventBus.notice.emit("%s 搬离了街区（长期不满）· 人口 -1" % String(rr.rname))
 		EventBus.news_paper.emit("有人走了", "%s 收拾行李离开了 · 把吃的玩的补上才留得住人" % String(rr.rname))
 	_refresh_complaints()
-
-## 破产：声望流失，连续 3 天没钱就抵押最便宜的建筑还债。
-func _check_bankruptcy() -> void:
-	if money > 0:
-		_broke_days = 0
-		return
-	_broke_days += 1
-	add_rep(-BROKE_REP_PENALTY)
-	if _broke_days >= BROKE_SELL_DAYS:
-		_broke_days = 0
-		_seize_cheapest_building()
-	else:
-		EventBus.news_paper.emit("资金见底",
-			"声望 -%d · 再 %d 天还不上钱，就得拿建筑抵债" % [BROKE_REP_PENALTY, BROKE_SELL_DAYS - _broke_days])
-
-## 抵押最便宜的建筑（收入最低那栋），返还半价现金。
-func _seize_cheapest_building() -> void:
-	if buildings.is_empty():
-		return
-	var pick := -1
-	var lowest := 1 << 30
-	for i in buildings.size():
-		var inc := int(buildings[i].get("base_income", 0))
-		if inc < lowest:
-			lowest = inc
-			pick = i
-	if pick < 0:
-		return
-	var b: Dictionary = buildings[pick]
-	var refund := maxi(50, int(float(ConfigDB.get_facility(String(b["fid"])).get("cost", 0)) * 0.5))
-	var nm := String(b["name"])
-	remove_bid(int(b["bid"]), false, false)
-	add_money(refund)
-	EventBus.news_paper.emit("抵押「%s」" % nm, "还不上钱只能拿它抵债 · 回收 €%d" % refund)
 
 ## 口碑迁入：每 4 天一次，满意度与声望够高就有人主动搬来（补上"做好就有回报"的正循环）。
 func _natural_immigration() -> void:
@@ -1912,7 +1905,7 @@ func _check_achievements() -> void:
 		var pay := int(a.get("money", 0))
 		var rp := int(a.get("rep", 0))
 		if pay > 0:
-			add_money(pay)
+			add_money(pay, "成就奖励")
 		if rp > 0:
 			add_rep(rp)
 		EventBus.achievement_unlocked.emit(aid, String(a["name"]), String(a["desc"]), pay, rp)
@@ -1973,7 +1966,7 @@ func expand_land(axis: String) -> bool:
 	_scan_combos()
 	expansions += 1
 	_announced_pending = pending_land()
-	add_money(-cost)
+	add_money(-cost, "征地")
 	EventBus.notice.emit("征得 %d 格土地（%s）· 全是废墟，清完才能盖楼" % [
 		gained, "东扩" if axis == "x" else "南扩"])
 	EventBus.region_changed.emit(expansions)
@@ -2050,6 +2043,20 @@ func grade_text(ratio: float) -> String:
 func dispatch_gig(uid: int, rids: Array) -> bool:
 	return MissionService.dispatch_gig(self, uid, rids)
 
+func errand_available() -> bool:
+	for m in missions:
+		if m.kind == "errand":
+			return false
+	return true
+
+func dispatch_errand(rid: int) -> bool:
+	if not errand_available() or not can_send(rid):
+		return false
+	resident_by_id(rid).pull_off_street()
+	missions.append(MissionRecord.new({"kind": "errand", "rids": [rid], "left": ERRAND_HOURS * TICKS_PER_HOUR}))
+	EventBus.board_changed.emit()
+	return true
+
 func _tick_missions() -> void:
 	MissionService._tick_missions(self)
 
@@ -2101,7 +2108,7 @@ func recycle_junk() -> bool:
 	if not can_recycle_junk():
 		return false
 	junk -= 1
-	add_money(JUNK_SELL_PRICE)
+	add_money(JUNK_SELL_PRICE, "废品出售")
 	EventBus.notice.emit("出售赛博废品 · €%d" % JUNK_SELL_PRICE)
 	return true
 

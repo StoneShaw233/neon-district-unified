@@ -159,20 +159,42 @@ static func migrate(raw: Dictionary) -> Dictionary:
 	for m in raw.get("missions", []):
 		if not m is Dictionary or not m.get("rids") is Array or not _number(m.get("left")):
 			return {}
-		if not ["gig", "boss"].has(m.get("kind")):
+		if not ["gig", "boss", "errand"].has(m.get("kind")):
 			return {}
 		if m["kind"] == "gig" and not _valid_gig(m.get("gig")):
 			return {}
 	for gig in raw.get("gig_board", []):
-		if not _valid_gig(gig):
+		if not _valid_gig(gig) or gig.has("quote"):
 			return {}
-	if not _valid_nested(raw, building_ids, resident_ids):
+	if not _valid_ledger(raw) or not _valid_nested(raw, building_ids, resident_ids):
 		return {}
 	var state := raw.duplicate(true)
 	state["v"] = CURRENT_VERSION
 	return state
 
 ## 所有加载路径先验证嵌套数据和引用，验证失败时不碰当前 Game。
+static func _valid_ledger(raw: Dictionary) -> bool:
+	var books = raw.get("ledger", [])
+	if not books is Array or books.size() > 7:
+		return false
+	var previous := 0
+	for book in books:
+		if not book is Dictionary or not _integer(book.get("day"), previous + 1) or not book.get("partial") is bool:
+			return false
+		previous = int(book.day)
+		if not book.get("flows") is Dictionary or not book.get("shops") is Dictionary:
+			return false
+		for key in book.flows:
+			if not key is String or not _integer(book.flows[key], -2147483647):
+				return false
+		for id in book.shops:
+			var row = book.shops[id]
+			if not id is String or not id.is_valid_int() or not row is Dictionary:
+				return false
+			if not ConfigDB.facilities.has(row.get("fid")) or not _integer(row.get("amount")):
+				return false
+	return true
+
 static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -> bool:
 	for key in ["history_start_day", "opening_cash", "rep", "tick", "gigs_done", "bosses_killed", "next_rid", "next_bid", "next_gig_uid", "junk", "lifetime_income", "buildings_moved", "expansions", "event_until", "broke_days", "low_sat_day", "ruins_cleared", "implants_installed", "elite_gigs_done", "consumer_income"]:
 		if raw.has(key) and not _integer(raw[key]):
@@ -241,9 +263,14 @@ static func _valid_nested(raw: Dictionary, bids: Dictionary, rids: Dictionary) -
 		if raw.has("next_rid") and int(raw["next_rid"]) <= int(r["id"]):
 			return false
 	var assigned := {}
+	var has_errand := false
 	for m in raw.get("missions", []):
 		if not _integer(m["left"]) or not _valid_team(m["rids"], rids, assigned, 4):
 			return false
+		if m.kind == "errand":
+			if has_errand or m.rids.size() != 1:
+				return false
+			has_errand = true
 		if m["kind"] == "boss" and not _boss_id(m.get("boss_id", "")):
 			return false
 	for id in raw.get("research", {}):
@@ -303,6 +330,12 @@ static func _valid_gig(gig: Variant) -> bool:
 		return false
 	for key in ["uid", "need", "pay", "rep", "hours"]:
 		if not _number(gig.get(key)):
+			return false
+	if gig.has("quote"):
+		var quote = gig.quote
+		if not quote is Dictionary or not _integer(quote.get("pay")) or not _integer(quote.get("rep"), -8):
+			return false
+		if not _number(quote.get("ratio")) or not quote.get("grade") is String or not _integer(quote.get("ticks"), 1):
 			return false
 	if not _integer(gig.get("star"), 1, 4) or int(gig.star) not in [1, 3, 4]:
 		return false

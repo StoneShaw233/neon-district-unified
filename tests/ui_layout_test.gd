@@ -55,6 +55,9 @@ func run(main) -> int:
 	building["visits"] = 24
 	hud._open_tab("business", false)
 	hud._pages["business"].refresh()
+	var books = hud._pages["business"]
+	_expect("建造" in _text(books) and "€400" in _text(books), "daily ledger shows actual costs")
+	books._mode.pressed.emit()
 	_expect(_text(hud._pages["business"]).contains("€432"), "business ranking uses actual building income")
 	_expect(_text(hud._pages["business"]).contains("24"), "business overview uses actual visits")
 	hud._close_drawer(false)
@@ -111,15 +114,23 @@ func run(main) -> int:
 	Game.build("neon_noodle", 2, 2)
 	var paid := Game.payout(Game.residents[0], 0)
 	var saved := Game.to_state()
+	_expect(Game.ledger.back().flows["居民消费"] == paid and Game.ledger.back().flows["建造"] == -400, "daily classifications")
 	_expect(Game.from_state(saved) and Game.money - Game.opening_cash == paid - 400, "daily net survives save/load")
 	Game.tick = Game.TICKS_PER_DAY - 1
 	Game._tick()
 	_expect(Game.buildings[0].yesterday_visits == 1 and Game.buildings[0].yesterday_income == paid and Game.buildings[0].today_income == 0, "midnight rolls over actual receipts")
+	books.refresh()
+	books._prev.pressed.emit()
+	_expect("已结算" in _text(books) and "居民消费" in _text(books), "yesterday remains available")
+	books._next.pressed.emit()
+	_expect("今日" in _text(books) and not "居民消费" in _text(books), "today does not repeat yesterday")
+	saved.erase("ledger")
 	saved.erase("opening_cash")
 	saved.erase("history_start_day")
 	for field in ["today_visits", "today_income", "yesterday_visits", "yesterday_income"]:
 		saved.buildings[0].erase(field)
 	_expect(Game.from_state(saved) and Game.opening_cash == Game.money and Game.history_start_day > Game.day(), "old saves label incomplete history")
+	_expect(Game.ledger.back().partial and Game.ledger.back().shops.is_empty(), "P1 saves do not invent shop history")
 	var gig: Dictionary = Game.gig_board[0]
 	Game.residents[0].injured_until = Game.tick + 100
 	var team: Array = hud.recommend_team(gig.power, gig.need)

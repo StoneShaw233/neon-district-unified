@@ -803,6 +803,7 @@ func on_clear_mode() -> void:
 		EventBus.notice.emit("清废墟：点暗红色的格子，€%d/格" % Game.RUIN_CLEAR_COST)
 
 func _open_tab(id: String, animate: bool = true) -> void:
+	_head.hide()
 	if not _pages.has(id) or id == "inspect":
 		return
 	_more.hide()
